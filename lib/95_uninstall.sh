@@ -169,6 +169,24 @@ function uninstallGsettings {
     stateJournal "uninstall" "gsettings-restored" "$schema.$key"
 }
 
+function uninstallClearMimeHandler {
+    local scheme="$1"
+    local file
+    local tmp
+
+    for file in "$HOME/.config/mimeapps.list" \
+        "$HOME/.local/share/applications/mimeapps.list"; do
+        [[ -f "$file" ]] || continue
+        grep -q "^${scheme}=" "$file" || continue
+
+        tmp="$file.tmp.$$"
+        awk -v prefix="${scheme}=" 'index($0, prefix) != 1' "$file" >"$tmp" \
+            && mv -f -- "$tmp" "$file"
+        summaryAddFile "modified" "$file"
+        stateJournal "uninstall" "mime-entry-removed" "$scheme"
+    done
+}
+
 function uninstallMimeDefault {
     local scheme="$1"
     local oldHandler="$2"
@@ -182,7 +200,7 @@ function uninstallMimeDefault {
         if [[ -n "$oldHandler" ]]; then
             xdg-mime default "$oldHandler" "$scheme" 2>/dev/null || true
         else
-            logWarn "No previous MIME handler was recorded for $scheme."
+            uninstallClearMimeHandler "$scheme"
         fi
         stateJournal "uninstall" "mime-restored" "$scheme"
     fi

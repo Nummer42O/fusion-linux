@@ -547,6 +547,36 @@ function depsEnsureWineRuntime {
     fi
 }
 
+function depsInstallFirefoxDeb {
+    local keyUrl="https://packages.mozilla.org/apt/repo-signing-key.gpg"
+    local keyFile="$afiDownloadDir/packages.mozilla.org.asc"
+    local sourceFile="/etc/apt/sources.list.d/mozilla.list"
+    local preferencesFile="/etc/apt/preferences.d/mozilla"
+
+    [[ "${optFirefox:-keep}" == "deb" ]] || return 0
+
+    if command -v snap >/dev/null 2>&1 \
+        && snap list 2>/dev/null | grep -q '^firefox'; then
+        logWarn "Snap Firefox remains installed; the Mozilla DEB package will be preferred."
+    fi
+
+    downloadFetch "packages.mozilla.org.asc" "$keyUrl"
+    systemInstallFile "$keyFile" "/etc/apt/keyrings/packages.mozilla.org.asc" 0644
+
+    systemWriteFile "$sourceFile" 0644 \
+        "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main
+"
+    systemWriteFile "$preferencesFile" 0644 \
+        "Package: *
+Pin: origin packages.mozilla.org
+Pin-Priority: 1000
+"
+
+    systemAptUpdate
+    systemAptInstall "firefox" "firefox"
+    stateRecordSystem "firefox" "installed Mozilla DEB Firefox"
+}
+
 function depsRunInstall {
     packagePlanReset
     depsPlanCore
@@ -556,6 +586,8 @@ function depsRunInstall {
         die "The required runtime packages were declined." "$afiExitError"
     fi
     systemAptInstall "runtime" "${afiCorePackages[@]}"
+
+    depsInstallFirefoxDeb
 
     if ((optWithSpacenavd == 1)); then
         depsPlanSpacenavd
