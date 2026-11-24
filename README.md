@@ -195,6 +195,23 @@ a host Makefile with `CONTAINER := 1`, runs `make -j<nproc> redist`, and writes:
 - `spike/proton-native/native-build.log`
 - `spike/proton-native/result.txt` (exit code, duration, artifact size and SHA-256)
 
+A native Proton build uses the host toolchain instead of the Steam Runtime
+image, so the host must provide the tools the image normally supplies. On
+Ubuntu 22.04/24.04 install the prerequisites with:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y afdko bison ccache cmake flex fontforge-nox \
+    g++ gcc git make nasm ninja-build patch pkg-config python3 \
+    python3-fonttools rsync
+```
+
+The spike checks these commands before starting. In particular, the Source Han
+font step needs `afdko`, and `ttx` comes from `python3-fonttools`; without them
+`make` stops with exit code 127 and the font target is never created. The spike
+uses the Meson 1.8.x bundled in the Proton source, because Ubuntu 22.04's apt
+Meson is too old for this tree.
+
 ### `status`, `doctor` and `clean`
 
 ```bash

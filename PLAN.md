@@ -127,7 +127,17 @@ Phase commit: `dbe543d`
 
 ## Follow-ups (not part of the completed phases)
 
-- [ ] Run `spike/proton-native/run.sh` and evaluate `native-build.log`
+- [x] Run `spike/proton-native/run.sh` and inspect `native-build.log`
+  - 2026-11-24 spike on Ubuntu 22.04 stopped after 5 seconds at
+    `obj-fonts/source-han/msyh.ttf` with `afdko: command not found` (exit 127).
+  - `ttx`/`python3-fonttools`, `ninja` and `nasm` are also absent. The spike now
+    uses the bundled Meson 1.8.x instead of Ubuntu 22.04's Meson 0.61.
+  - The generated native Makefile now pins `SOURCE_DATE_EPOCH` and the spike
+    preflights the required host commands.
+- [ ] Install the missing native host tools and rerun the spike to reach the
+      compiler stages
+- [ ] Evaluate the resulting native build and decide whether to replace the
+      `build proton --build-mode=native` placeholder
 - [ ] Perform a real end-to-end install on Ubuntu 22.04 and 24.04
 - [ ] Validate the full Wine build dependency list by compiling Wine
 - [ ] Validate prebuilt Wine/Proton archive layouts and extraction paths
