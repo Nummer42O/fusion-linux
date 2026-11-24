@@ -1,9 +1,392 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154
+# shellcheck disable=SC2034
 #
-# Manifest-driven uninstallation. Implemented in Phase 6.
+# Manifest-driven uninstallation and undo handling.
 #
 
+uninstallTargetDir=""
+uninstallManifest=""
+uninstallId=""
+uninstallPrefix=""
+uninstallUndoEntries=()
+
+function uninstallLoadManifest {
+    local dir="$1"
+
+    uninstallTargetDir="$dir"
+    uninstallManifest="$dir/.installer/manifest"
+
+    [[ -f "$uninstallManifest" ]] \
+        || die "No installation manifest found: $uninstallManifest" \
+            "$afiExitError" \
+            "Use --dir with an installation created by this installer."
+
+    afiInstallManifestFile="$uninstallManifest"
+    uninstallId="$(stateManifestGet id)"
+
+    [[ -n "$uninstallId" ]] \
+        || die "Manifest has no installation ID: $uninstallManifest" "$afiExitError"
+
+    afiInstallId="$uninstallId"
+    afiWorkManifestFile="$afiManifestDir/$uninstallId.manifest"
+    uninstallPrefix="$(stateManifestGet prefix)"
+
+    if [[ -z "$uninstallPrefix" ]]; then
+        if [[ -d "$dir/wineprefixes/default" ]]; then
+            uninstallPrefix="$dir/wineprefixes/default"
+        elif [[ -d "$dir/protonprefix/pfx" ]]; then
+            uninstallPrefix="$dir/protonprefix/pfx"
+        fi
+    fi
+}
+
+function uninstallListUndo {
+    mapfile -t uninstallUndoEntries < <(
+        grep -E '^undo\.[0-9]+=' "$uninstallManifest" 2>/dev/null \
+            | sort -t. -k2,2n
+    )
+}
+
+function uninstallIsUserPath {
+    local path="$1"
+    [[ "$path" == "$uninstallTargetDir"/* \
+        || "$path" == "$HOME/.local/share/applications/"* ]]
+}
+
+function uninstallRemoveFile {
+    local path="$1"
+
+    [[ -n "$path" ]] || return 0
+    if ((optDryRun == 1)); then
+        summaryAddFile "removed" "$path"
+        logInfo "[dry-run] remove $path"
+        return 0
+    fi
+
+    [[ -e "$path" ]] || return 0
+    if uninstallIsUserPath "$path"; then
+        rm -f -- "$path"
+    else
+        asRoot rm -f -- "$path"
+    fi
+    summaryAddFile "removed" "$path"
+    stateJournal "uninstall" "removed" "$path"
+}
+
+function uninstallRestoreFile {
+    local path="$1"
+    local backup="$2"
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] restore $path from $backup"
+        return 0
+    fi
+
+    if [[ ! -e "$backup" ]]; then
+        logWarn "Backup is missing, cannot restore $path: $backup"
+        return 0
+    fi
+
+    if uninstallIsUserPath "$path"; then
+        cp -a -- "$backup" "$path" || logWarn "Could not restore $path"
+    else
+        asRoot cp -a -- "$backup" "$path" || logWarn "Could not restore $path"
+    fi
+    summaryAddFile "modified" "$path"
+    stateJournal "uninstall" "restored" "$path"
+}
+
+function uninstallRemovePackages {
+    local manager="$1"
+    local packages="$2"
+    local packageList=()
+    local package
+
+    [[ "$manager" == "apt" ]] || return 0
+    ((optRemovePackages == 1)) || return 0
+
+    read -r -a packageList <<<"$packages"
+    ((${#packageList[@]} > 0)) || return 0
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] apt-get remove -y ${packageList[*]}"
+        return 0
+    fi
+
+    asRoot env DEBIAN_FRONTEND=noninteractive apt-get remove -y "${packageList[@]}" \
+        || logWarn "Could not remove packages: ${packageList[*]}"
+    for package in "${packageList[@]}"; do
+        summaryAddPackage "removed" "$package"
+    done
+    stateJournal "uninstall" "packages-removed" "${packageList[*]}"
+}
+
+function uninstallRemoveArchitecture {
+    local arch="$1"
+
+    ((optRemoveSystemChanges == 1)) || return 0
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] dpkg --remove-architecture $arch"
+        return 0
+    fi
+
+    asRoot dpkg --remove-architecture "$arch" \
+        || logWarn "Could not remove architecture $arch; i386 packages may still be installed."
+    stateJournal "uninstall" "architecture-removed" "$arch"
+}
+
+function uninstallDisableService {
+    local service="$1"
+
+    ((optRemoveSystemChanges == 1)) || return 0
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] systemctl disable --now $service"
+        return 0
+    fi
+
+    asRoot systemctl disable --now "$service" \
+        || logWarn "Could not disable service: $service"
+    stateJournal "uninstall" "service-disabled" "$service"
+}
+
+function uninstallGsettings {
+    local schema="$1"
+    local key="$2"
+    local oldValue="$3"
+
+    ((optRemoveSystemChanges == 1)) || return 0
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] restore gsettings $schema $key"
+        return 0
+    fi
+
+    if [[ -z "$oldValue" ]]; then
+        gsettings reset "$schema" "$key" 2>/dev/null || true
+    else
+        gsettings set "$schema" "$key" "$oldValue" 2>/dev/null || true
+    fi
+    stateJournal "uninstall" "gsettings-restored" "$schema.$key"
+}
+
+function uninstallMimeDefault {
+    local scheme="$1"
+    local oldHandler="$2"
+
+    if ((optRemoveSystemChanges == 1)) || [[ "$scheme" == "x-scheme-handler/adskidmgr" ]]; then
+        if ((optDryRun == 1)); then
+            logInfo "[dry-run] restore MIME handler for $scheme"
+            return 0
+        fi
+
+        if [[ -n "$oldHandler" ]]; then
+            xdg-mime default "$oldHandler" "$scheme" 2>/dev/null || true
+        else
+            logWarn "No previous MIME handler was recorded for $scheme."
+        fi
+        stateJournal "uninstall" "mime-restored" "$scheme"
+    fi
+}
+
+function uninstallApplyUndo {
+    local raw
+    local entry
+    local action
+    local a
+    local b
+    local c
+
+    for raw in "${uninstallUndoEntries[@]}"; do
+        entry="${raw#*=}"
+        entry="$(printf '%b' "$entry")"
+        IFS='|' read -r action a b c <<<"$entry"
+
+        case "$action" in
+            removeFile)
+                if uninstallIsUserPath "$a" || ((optRemoveSystemChanges == 1)); then
+                    uninstallRemoveFile "$a"
+                else
+                    logDebug "Skipping system file removal (use --remove-system-changes): $a"
+                fi
+                ;;
+            restoreFile)
+                if uninstallIsUserPath "$a" || ((optRemoveSystemChanges == 1)); then
+                    uninstallRestoreFile "$a" "$b"
+                else
+                    logDebug "Skipping system file restore (use --remove-system-changes): $a"
+                fi
+                ;;
+            removePackages)
+                uninstallRemovePackages "$a" "$b"
+                ;;
+            removeArchitecture)
+                uninstallRemoveArchitecture "$a"
+                ;;
+            disableService)
+                uninstallDisableService "$a"
+                ;;
+            gsettingsSet)
+                uninstallGsettings "$a" "$b" "$c"
+                ;;
+            mimeDefault)
+                uninstallMimeDefault "$a" "$b"
+                ;;
+            *)
+                logWarn "Unknown undo action: $action"
+                ;;
+        esac
+    done
+}
+
+function uninstallRemoveDesktopEntries {
+    local line
+    local key
+    local path
+
+    [[ -f "$uninstallManifest" ]] || return 0
+
+    while IFS= read -r line; do
+        key="${line%%=*}"
+        path="${key#file.}"
+        [[ "$path" == "$HOME/.local/share/applications/"* ]] || continue
+        uninstallRemoveFile "$path"
+    done <"$uninstallManifest"
+
+    if ((optDryRun == 0)); then
+        update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+    fi
+}
+
+function uninstallRemoveInstallDir {
+    local dir="$1"
+    local tmp
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] remove install directory $dir"
+        return 0
+    fi
+
+    if ((optKeepPrefix == 1)) && [[ -n "$uninstallPrefix" \
+        && "$uninstallPrefix" == "$dir"/* && -d "$uninstallPrefix" ]]; then
+        tmp="$(mktemp -d)"
+        mv -- "$uninstallPrefix" "$tmp/prefix"
+        rm -rf -- "$dir"
+        ensureDir "$(dirname -- "$uninstallPrefix")"
+        mv -- "$tmp/prefix" "$uninstallPrefix"
+        rmdir -- "$tmp"
+        stateJournal "uninstall" "install-dir-removed" "$dir (prefix kept)"
+    else
+        rm -rf -- "$dir"
+        stateJournal "uninstall" "install-dir-removed" "$dir"
+    fi
+
+    summaryAddSystem "removed installation directory: $dir"
+}
+
+function uninstallArchiveManifest {
+    local archiveDir="$afiStateHome/uninstalled"
+    local archiveFile="$archiveDir/$uninstallId.manifest"
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] archive manifest to $archiveFile"
+        return 0
+    fi
+
+    ensureDir "$archiveDir"
+    cp -f -- "$uninstallManifest" "$archiveFile" 2>/dev/null || true
+    stateJournal "uninstall" "manifest-archived" "$archiveFile"
+}
+
+function uninstallConfirm {
+    local dir="$1"
+    local skipConfirm="${2:-0}"
+
+    ((optDryRun == 1)) && return 0
+    ((optYes == 1)) && return 0
+    ((skipConfirm == 1)) && return 0
+
+    askYesNo "Remove Autodesk Fusion from $dir?" "no"
+}
+
+function uninstallOne {
+    local dir="$1"
+    local skipConfirm="${2:-0}"
+
+    uninstallLoadManifest "$dir"
+    uninstallListUndo
+
+    if ! uninstallConfirm "$dir" "$skipConfirm"; then
+        summaryAddNote "Uninstall cancelled: $dir"
+        return 1
+    fi
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would uninstall $uninstallId from $dir"
+        logInfo "[dry-run] prefix: ${uninstallPrefix:-none}"
+        if ((${#uninstallUndoEntries[@]} > 0)); then
+            for entry in "${uninstallUndoEntries[@]}"; do
+                logInfo "[dry-run] undo: ${entry#*=}"
+            done
+        fi
+        return 0
+    fi
+
+    uninstallApplyUndo
+    uninstallRemoveDesktopEntries
+    uninstallArchiveManifest
+    uninstallRemoveInstallDir "$dir"
+    stateRegistryRemove "$uninstallId"
+
+    if ((optPurge == 1)) && [[ -n "$afiWorkManifestFile" ]]; then
+        rm -f -- "$afiWorkManifestFile"
+    fi
+
+    stateJournal "uninstall" "completed" "$uninstallId $dir"
+    summaryAddSystem "uninstalled Autodesk Fusion: $dir"
+    logSuccess "Autodesk Fusion was removed from $dir"
+}
+
+function uninstallAll {
+    local entries=()
+    local entry
+    local id
+    local state
+    local runtime
+    local dir
+    local updatedAt
+
+    [[ -s "$afiRegistryFile" ]] \
+        || die "No installations found in $afiRegistryFile" "$afiExitError"
+
+    mapfile -t entries < <(grep -v '^$' "$afiRegistryFile")
+    ((${#entries[@]} > 0)) \
+        || die "No installations found in $afiRegistryFile" "$afiExitError"
+
+    if ((optDryRun == 0 && optYes == 0)); then
+        if ! askYesNo "Remove all ${#entries[@]} registered installations?" "no"; then
+            summaryAddNote "Uninstall-all cancelled."
+            return 0
+        fi
+    fi
+
+    for entry in "${entries[@]}"; do
+        IFS=$'\t' read -r id state runtime dir updatedAt <<<"$entry"
+        [[ -n "$id" ]] || continue
+
+        if [[ -d "$dir" ]]; then
+            uninstallOne "$dir" 1 || true
+        else
+            logWarn "Installation directory is missing, removing registry entry: $id"
+            stateRegistryRemove "$id"
+        fi
+    done
+}
+
 function uninstallRun {
-    notImplemented "Uninstallation" "Phase 6"
+    if ((optAll == 1)); then
+        uninstallAll
+        return 0
+    fi
+
+    uninstallOne "${optInstallDir:-$afiInstallDir}" 0
 }

@@ -97,7 +97,8 @@ function stateFinish {
 
     stateJournal "run" "end" "$finalState (exit $status)"
 
-    if [[ -n "$afiInstallId" && -f "$afiInstallManifestFile" ]]; then
+    if [[ "$commandName" == "install" && -n "$afiInstallId" \
+        && -f "$afiInstallManifestFile" ]]; then
         stateManifestSet "state" "$finalState"
         stateManifestSet "updatedAt" "$(date -Iseconds)"
         stateRegistryUpsert "$afiInstallId" "$finalState" \

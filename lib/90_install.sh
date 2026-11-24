@@ -724,6 +724,8 @@ function installRun {
     stepRun "downloads"
 
     installResolveRuntime
+    stateManifestSet "prefix" "$winePfx"
+    stateManifestSet "runtime" "${optRuntime:-wine}"
 
     stepRun "prefix"
     stepRun "winetricks"

@@ -350,7 +350,9 @@ function summaryStart {
             ;;
     esac
 
-    if [[ -n "${afiReportDir:-}" ]]; then
+    if [[ "$afiSummaryCommand" == "clean" ]]; then
+        afiReportFile=""
+    elif [[ -n "${afiReportDir:-}" ]]; then
         afiReportFile="$afiReportDir/${afiSummaryTimestamp}-${afiSummaryCommand}.txt"
     else
         afiReportFile=""

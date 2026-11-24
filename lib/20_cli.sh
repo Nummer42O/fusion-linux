@@ -62,6 +62,7 @@ Commands:
   uninstall     Remove an installation
   build         Build a patched Wine or Proton runtime
   status        Show installer, platform and installation status
+  doctor        Check the environment and installation state
   clean         Remove work artifacts, caches or logs
 
 Global options:
@@ -154,7 +155,7 @@ function cliParse {
                 optVersion=1
                 shift
                 ;;
-            install|uninstall|build|status|clean)
+            install|uninstall|build|status|clean|doctor)
                 if [[ -n "$commandName" ]]; then
                     cliUsageError "Only one command may be specified."
                 fi
@@ -412,6 +413,8 @@ function cliValidate {
             esac
             ;;
         status)
+            ;;
+        doctor)
             ;;
         clean)
             optCleanScope="${optCleanScope:-all}"

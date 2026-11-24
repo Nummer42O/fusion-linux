@@ -31,7 +31,7 @@ function main {
     platformDetect
     platformPrintBanner
 
-    if [[ "$commandName" != "status" ]]; then
+    if [[ "$commandName" != "status" && "$commandName" != "doctor" ]]; then
         platformValidateWorkdir
         stateInit
     fi
@@ -48,6 +48,9 @@ function main {
             ;;
         status)
             statusRun
+            ;;
+        doctor)
+            doctorRun
             ;;
         clean)
             cleanRun

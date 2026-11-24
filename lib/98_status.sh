@@ -15,6 +15,12 @@ function statusRun {
     local registrySeparator=""
     local registryCount=0
     local registryLines=()
+    local manifestPath="$afiInstallManifestDir/manifest"
+    local manifestState=""
+    local manifestId=""
+    local manifestPrefix=""
+    local manifestSteps=0
+    local manifestUndo=0
     local id
     local state
     local runtime
@@ -23,13 +29,24 @@ function statusRun {
 
     [[ -d "$afiInstallDir" ]] && installed="yes"
     [[ -f "$afiRegistryFile" ]] && registry="yes"
-    [[ -f "$afiInstallManifestDir/manifest" ]] && manifest="yes"
+    [[ -f "$manifestPath" ]] && manifest="yes"
+
+    if [[ -f "$manifestPath" ]]; then
+        manifestState="$(stateManifestGet state "$manifestPath")"
+        manifestId="$(stateManifestGet id "$manifestPath")"
+        manifestPrefix="$(stateManifestGet prefix "$manifestPath")"
+        manifestSteps="$(grep -c '^step\.' "$manifestPath" 2>/dev/null || true)"
+        manifestUndo="$(grep -c '^undo\.' "$manifestPath" 2>/dev/null || true)"
+    fi
 
     if [[ -s "$afiRegistryFile" ]]; then
         while IFS=$'\t' read -r id state runtime installDir updatedAt; do
             [[ -n "$id" ]] || continue
             registryCount=$((registryCount + 1))
             registryLines+=("$id | $state | ${runtime:-none} | $installDir | ${updatedAt:-unknown}")
+            if [[ ! -d "$installDir" ]]; then
+                summaryAddWarning "Registered installation directory is missing: $installDir"
+            fi
             registryJson+="${registrySeparator}{\"id\":\"$(jsonEscape "$id")\",\"state\":\"$(jsonEscape "$state")\",\"runtime\":\"$(jsonEscape "$runtime")\",\"installDir\":\"$(jsonEscape "$installDir")\",\"updatedAt\":\"$(jsonEscape "$updatedAt")\"}"
             registrySeparator=","
         done <"$afiRegistryFile"
@@ -57,8 +74,13 @@ function statusRun {
         printf '"registry":"%s",' "$(jsonEscape "$afiRegistryFile")"
         printf '"registryPresent":%s,' "$([[ $registry == yes ]] && echo true || echo false)"
         printf '"registryCount":%d,' "$registryCount"
-        printf '"manifest":"%s",' "$(jsonEscape "$afiInstallManifestDir/manifest")"
+        printf '"manifest":"%s",' "$(jsonEscape "$manifestPath")"
         printf '"manifestPresent":%s,' "$([[ $manifest == yes ]] && echo true || echo false)"
+        printf '"manifestState":"%s",' "$(jsonEscape "$manifestState")"
+        printf '"manifestId":"%s",' "$(jsonEscape "$manifestId")"
+        printf '"manifestPrefix":"%s",' "$(jsonEscape "$manifestPrefix")"
+        printf '"manifestSteps":%s,' "${manifestSteps:-0}"
+        printf '"manifestUndoActions":%s,' "${manifestUndo:-0}"
         printf '"installations":[%s],' "$registryJson"
         printf '"warnings":[%s]' "$warningsJson"
         printf '}\n'
@@ -76,7 +98,14 @@ function statusRun {
     printf 'Registry: %s (%s)\n' \
         "$afiRegistryFile" "$([[ $registry == yes ]] && printf 'present' || printf 'not initialized')"
     printf 'Manifest: %s (%s)\n' \
-        "$afiInstallManifestDir/manifest" "$([[ $manifest == yes ]] && printf 'present' || printf 'not present')"
+        "$manifestPath" "$([[ $manifest == yes ]] && printf 'present' || printf 'not present')"
+    if [[ "$manifest" == "yes" ]]; then
+        printf 'Manifest state: %s\n' "${manifestState:-unknown}"
+        printf 'Install ID: %s\n' "${manifestId:-unknown}"
+        printf 'Prefix: %s\n' "${manifestPrefix:-not recorded}"
+        printf 'Recorded steps: %s\n' "${manifestSteps:-0}"
+        printf 'Recorded undo actions: %s\n' "${manifestUndo:-0}"
+    fi
 
     if ((registryCount > 0)); then
         printf 'Registered installations: %d\n' "$registryCount"
@@ -95,6 +124,156 @@ function statusRun {
     fi
 }
 
+function doctorCheck {
+    local label="$1"
+    shift
+
+    if "$@" >/dev/null 2>&1; then
+        logSuccess "$label"
+        return 0
+    fi
+
+    logWarn "$label"
+    return 1
+}
+
+function doctorRun {
+    local manifestPath="$afiInstallManifestDir/manifest"
+    local manifestState=""
+    local manifestRuntime=""
+    local manifestPrefix=""
+    local manifestProton=""
+    local issues=0
+    local id
+    local state
+    local runtime
+    local dir
+    local updatedAt
+
+    statusRun
+
+    logInfo "Doctor checks:"
+
+    doctorCheck "apt-get available" command -v apt-get || issues=$((issues + 1))
+    doctorCheck "curl available" command -v curl || issues=$((issues + 1))
+    doctorCheck "git available" command -v git || issues=$((issues + 1))
+    doctorCheck "flock available" command -v flock || issues=$((issues + 1))
+    doctorCheck "xdg-mime available" command -v xdg-mime || issues=$((issues + 1))
+    doctorCheck "work directory writable" test -w "$afiWorkDir" || issues=$((issues + 1))
+
+    if [[ -f "$manifestPath" ]]; then
+        manifestState="$(stateManifestGet state "$manifestPath")"
+        manifestRuntime="$(stateManifestGet runtime "$manifestPath")"
+        manifestPrefix="$(stateManifestGet prefix "$manifestPath")"
+        manifestProton="$(stateManifestGet protonVersion "$manifestPath")"
+
+        if [[ "$manifestState" == "installed" ]]; then
+            logSuccess "Manifest state is installed."
+        else
+            logWarn "Manifest state is ${manifestState:-unknown}."
+            issues=$((issues + 1))
+        fi
+
+        if [[ -n "$manifestPrefix" && -d "$manifestPrefix" ]]; then
+            logSuccess "Wine prefix exists: $manifestPrefix"
+        else
+            logWarn "Wine prefix is missing or not recorded: ${manifestPrefix:-none}"
+            issues=$((issues + 1))
+        fi
+
+        case "$manifestRuntime" in
+            wine)
+                doctorCheck "System Wine available" command -v wine || issues=$((issues + 1))
+                ;;
+            wine-fix)
+                doctorCheck "Patched Wine available" test -x "$afiWineBuildDir/bin/wine" \
+                    || issues=$((issues + 1))
+                ;;
+            proton)
+                doctorCheck "Proton runtime available" \
+                    test -x "$afiRuntimeDir/${manifestProton:-$afiDefaultProtonVersion}/proton" \
+                    || issues=$((issues + 1))
+                ;;
+        esac
+    else
+        logWarn "No manifest in the selected installation directory."
+        issues=$((issues + 1))
+    fi
+
+    if [[ -s "$afiRegistryFile" ]]; then
+        while IFS=$'\t' read -r id state runtime dir updatedAt; do
+            [[ -n "$id" ]] || continue
+            if [[ ! -d "$dir" ]]; then
+                logWarn "Registry entry points to a missing directory: $id -> $dir"
+                issues=$((issues + 1))
+            fi
+        done <"$afiRegistryFile"
+    fi
+
+    if ((issues > 0)); then
+        logWarn "Doctor found $issues issue(s)."
+        return 1
+    fi
+
+    logSuccess "No issues found."
+    return 0
+}
+
+function cleanPath {
+    local path="$1"
+
+    [[ -n "$path" ]] || return 0
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] remove $path"
+        summaryAddSystem "clean: $path"
+        return 0
+    fi
+
+    if [[ -e "$path" ]]; then
+        rm -rf -- "$path" \
+            || die "Could not remove: $path" "$afiExitError"
+        logInfo "Removed $path"
+    fi
+    summaryAddSystem "clean: $path"
+    stateJournal "clean" "removed" "$path"
+}
+
 function cleanRun {
-    notImplemented "Cleaning work artifacts" "Phase 6"
+    local scope="${optCleanScope:-all}"
+    local targets=()
+
+    case "$scope" in
+        artifacts)
+            targets+=("$afiWineSourceDir" "$afiWineBuildDir" \
+                "$afiProtonSourceDir" "$afiProtonBuildDir")
+            ;;
+        cache)
+            targets+=("$afiDownloadDir")
+            ;;
+        logs)
+            targets+=("$afiLogDir" "$afiReportDir" "$afiManifestDir")
+            ;;
+        all)
+            targets+=("$afiWineSourceDir" "$afiWineBuildDir" \
+                "$afiProtonSourceDir" "$afiProtonBuildDir" \
+                "$afiDownloadDir" "$afiLogDir" "$afiReportDir" "$afiManifestDir")
+            ;;
+        *)
+            die "Invalid clean scope: $scope" "$afiExitUsage"
+            ;;
+    esac
+
+    if ((optDryRun == 0 && optYes == 0)); then
+        if ! askYesNo "Remove the selected work artifacts and caches?" "no"; then
+            summaryAddNote "Clean cancelled."
+            return 0
+        fi
+    fi
+
+    for path in "${targets[@]}"; do
+        cleanPath "$path"
+    done
+
+    logSuccess "Cleanup completed."
 }
