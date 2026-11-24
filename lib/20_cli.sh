@@ -18,6 +18,8 @@ optNoColor=0
 optWorkDir=""
 optLogFile=""
 optSetDefault=0
+optOffline=0
+optRefresh=0
 
 optRuntime=""
 optProtonVersion=""
@@ -71,6 +73,8 @@ Global options:
   --json               Emit machine-readable output where supported
   --no-color           Disable colored output
   --log-file FILE      Write a plain-text log to FILE
+  --offline            Use cached downloads only
+  --refresh            Re-download cached files
   -h, --help           Show this help
   --version            Show the installer version
 
@@ -195,6 +199,14 @@ function cliParse {
                 ;;
             --set-default)
                 optSetDefault=1
+                shift
+                ;;
+            --offline)
+                optOffline=1
+                shift
+                ;;
+            --refresh)
+                optRefresh=1
                 shift
                 ;;
 
@@ -340,6 +352,10 @@ function cliValidate {
 
     if (( optVerbose && optQuiet )); then
         cliUsageError "--verbose and --quiet cannot be combined."
+    fi
+
+    if (( optOffline && optRefresh )); then
+        cliUsageError "--offline and --refresh cannot be combined."
     fi
 
     case "$commandName" in
