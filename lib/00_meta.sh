@@ -41,6 +41,7 @@ afiInstallId=""
 afiInstallManifestFile=""
 afiWorkManifestFile=""
 afiManifestInitialized=0
+afiUndoCounter=0
 afiReportDir=""
 afiReportFile=""
 afiManifestDir=""

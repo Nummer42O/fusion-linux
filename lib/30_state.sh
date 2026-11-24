@@ -111,6 +111,7 @@ function stateStartInstall {
     ((afiStateInitialized == 1)) || stateInit
 
     afiInstallId="$(date +%Y%m%d-%H%M%S)-$$"
+    afiUndoCounter=0
     afiInstallManifestFile="$afiInstallManifestDir/manifest"
     afiWorkManifestFile="$afiManifestDir/${afiInstallId}.manifest"
 
@@ -319,6 +320,18 @@ function stateStepSet {
     local name="$1"
     local status="$2"
     stateManifestSet "step.$name" "$status|$(date -Iseconds)"
+}
+
+function stateAddUndo {
+    local entry="$1"
+
+    [[ -n "$entry" ]] || return 0
+    afiUndoCounter=$((afiUndoCounter + 1))
+    stateJournal "undo" "$afiUndoCounter" "$entry"
+
+    if [[ -n "$afiInstallManifestFile" ]]; then
+        stateManifestSet "undo.$afiUndoCounter" "$entry"
+    fi
 }
 
 function stepRegister {

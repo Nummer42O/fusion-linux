@@ -8,6 +8,30 @@
 afiPackagePlanGroups=()
 afiPackagePlanEntries=()
 
+afiCorePackages=(
+    ca-certificates
+    cabextract
+    coreutils
+    curl
+    gawk
+    gpg
+    lsb-release
+    mesa-utils
+    mokutil
+    p7zip
+    p7zip-full
+    python3
+    samba
+    wget
+    winbind
+    xdg-utils
+    bc
+    x11-xserver-utils
+    desktop-file-utils
+)
+afiSpacenavdPackages=(spacenavd libspnav0)
+afiWinePackages=(winehq-staging)
+
 function packagePlanReset {
     afiPackagePlanGroups=()
     afiPackagePlanEntries=()
@@ -98,6 +122,402 @@ function packagePlanConfirm {
     return 1
 }
 
+function systemEnsureDir {
+    local dir="$1"
+    local mode="${2:-0755}"
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] ensure directory $dir ($mode)"
+        return 0
+    fi
+
+    asRoot install -d -m "$mode" -- "$dir" \
+        || die "Could not create directory: $dir" "$afiExitError"
+}
+
+function systemBackupFile {
+    local source="$1"
+    local backup
+
+    [[ -e "$source" ]] || return 1
+    ((optDryRun == 1)) && return 0
+
+    ensureDir "$afiStateHome/backups"
+    backup="$afiStateHome/backups/$(date +%Y%m%d-%H%M%S)-$(basename -- "$source")"
+    asRoot cp -a -- "$source" "$backup" \
+        || die "Could not back up: $source" "$afiExitError"
+    printf '%s' "$backup"
+}
+
+function systemInstallFile {
+    local source="$1"
+    local dest="$2"
+    local mode="${3:-0644}"
+    local action="created"
+    local backup=""
+
+    [[ -n "$source" && -n "$dest" ]] \
+        || die "systemInstallFile requires a source and destination." "$afiExitError"
+    [[ -e "$dest" ]] && action="modified"
+
+    if ((optDryRun == 1)); then
+        stateRecordFile "$action" "$dest"
+        if [[ "$action" == "modified" ]]; then
+            stateAddUndo "restoreFile|$dest|dry-run-backup"
+        else
+            stateAddUndo "removeFile|$dest"
+        fi
+        logInfo "[dry-run] install $source -> $dest"
+        return 0
+    fi
+
+    if [[ "$action" == "modified" ]]; then
+        backup="$(systemBackupFile "$dest")"
+        stateAddUndo "restoreFile|$dest|$backup"
+    else
+        stateAddUndo "removeFile|$dest"
+    fi
+
+    systemEnsureDir "$(dirname -- "$dest")" 0755
+    asRoot install -D -m "$mode" -- "$source" "$dest" \
+        || die "Could not install file: $dest" "$afiExitError"
+    stateRecordFile "$action" "$dest"
+}
+
+function systemWriteFile {
+    local dest="$1"
+    local mode="$2"
+    local content="$3"
+    local tmp
+
+    if ((optDryRun == 1)); then
+        local action="created"
+        [[ -e "$dest" ]] && action="modified"
+        stateRecordFile "$action" "$dest"
+        if [[ "$action" == "modified" ]]; then
+            stateAddUndo "restoreFile|$dest|dry-run-backup"
+        else
+            stateAddUndo "removeFile|$dest"
+        fi
+        logInfo "[dry-run] write $dest"
+        return 0
+    fi
+
+    tmp="$(mktemp)"
+    printf '%s' "$content" >"$tmp"
+    systemInstallFile "$tmp" "$dest" "$mode"
+    rm -f -- "$tmp"
+}
+
+function systemRemoveFile {
+    local path="$1"
+    local backup
+
+    [[ -e "$path" ]] || return 0
+
+    if ((optDryRun == 1)); then
+        stateRecordFile "removed" "$path"
+        logInfo "[dry-run] remove $path"
+        return 0
+    fi
+
+    backup="$(systemBackupFile "$path")"
+    asRoot rm -f -- "$path" \
+        || die "Could not remove file: $path" "$afiExitError"
+    stateRecordFile "removed" "$path"
+    stateAddUndo "restoreFile|$path|$backup"
+}
+
+function systemAptInstall {
+    local group="$1"
+    shift
+    local packages=("$@")
+    local package
+
+    ((${#packages[@]} > 0)) || return 0
+
+    if ((optDryRun == 1)); then
+        for package in "${packages[@]}"; do
+            stateRecordPackage "installed" "$package"
+        done
+        stateRecordSystem "apt" "would install $group: ${packages[*]}"
+        stateAddUndo "removePackages|apt|${packages[*]}"
+        logInfo "[dry-run] apt-get install -y ${packages[*]}"
+        return 0
+    fi
+
+    logInfo "Installing packages ($group): ${packages[*]}"
+    asRoot env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        --install-recommends "${packages[@]}" \
+        || die "apt-get install failed for group: $group" "$afiExitError"
+
+    for package in "${packages[@]}"; do
+        if packagePlanIsInstalled "$package"; then
+            stateRecordPackage "installed" "$package"
+        else
+            logWarn "Package not reported as installed: $package"
+        fi
+    done
+
+    stateRecordSystem "apt" "installed $group: ${packages[*]}"
+    stateAddUndo "removePackages|apt|${packages[*]}"
+}
+
+function systemAptUpdate {
+    if ((optDryRun == 1)); then
+        stateRecordSystem "apt" "would refresh package lists"
+        logInfo "[dry-run] apt-get update"
+        return 0
+    fi
+
+    logInfo "Refreshing apt package lists..."
+    asRoot env DEBIAN_FRONTEND=noninteractive apt-get update \
+        || die "apt-get update failed." "$afiExitError"
+    stateRecordSystem "apt" "refreshed package lists"
+}
+
+function systemAddArchitecture {
+    local arch="$1"
+
+    if dpkg --print-foreign-architectures 2>/dev/null | grep -qx "$arch"; then
+        return 0
+    fi
+
+    if ((optDryRun == 1)); then
+        stateRecordSystem "architecture" "would add $arch"
+        stateAddUndo "removeArchitecture|$arch"
+        logInfo "[dry-run] dpkg --add-architecture $arch"
+        return 0
+    fi
+
+    asRoot dpkg --add-architecture "$arch" \
+        || die "Could not enable architecture: $arch" "$afiExitError"
+    stateRecordSystem "architecture" "added $arch"
+    stateAddUndo "removeArchitecture|$arch"
+}
+
+function systemAddWinehqRepository {
+    local suite="${platformWinehqSuite:-}"
+    local sourcePath
+    local keyPath
+    local tmpKey
+    local tmpGpg
+    local tmpSrc
+
+    if [[ -z "$suite" ]]; then
+        die "No WineHQ repository mapping is available for $platformName." \
+            "$afiExitUnsupported" \
+            "Use Ubuntu 22.04 or 24.04, or install Wine manually."
+    fi
+
+    sourcePath="/etc/apt/sources.list.d/winehq-${suite}.sources"
+    keyPath="/etc/apt/keyrings/winehq-archive.key"
+
+    if ((optDryRun == 1)); then
+        stateRecordSystem "aptRepo" "would add the WineHQ $suite repository"
+        stateAddUndo "removeFile|$sourcePath"
+        stateAddUndo "removeFile|$keyPath"
+        logInfo "[dry-run] add the WineHQ $suite repository"
+        return 0
+    fi
+
+    tmpKey="$(mktemp)"
+    tmpGpg="$(mktemp)"
+    tmpSrc="$(mktemp)"
+
+    if ! curl -fsSL https://dl.winehq.org/wine-builds/winehq.key -o "$tmpKey"; then
+        rm -f -- "$tmpKey" "$tmpGpg" "$tmpSrc"
+        die "Could not download the WineHQ signing key." "$afiExitError"
+    fi
+
+    if ! gpg --dearmor --yes --output "$tmpGpg" "$tmpKey"; then
+        rm -f -- "$tmpKey" "$tmpGpg" "$tmpSrc"
+        die "Could not convert the WineHQ signing key." "$afiExitError"
+    fi
+
+    if ! curl -fsSL \
+        "https://dl.winehq.org/wine-builds/ubuntu/dists/${suite}/winehq-${suite}.sources" \
+        -o "$tmpSrc"; then
+        rm -f -- "$tmpKey" "$tmpGpg" "$tmpSrc"
+        die "Could not download the WineHQ repository definition." "$afiExitError"
+    fi
+
+    systemInstallFile "$tmpGpg" "$keyPath" 0644
+    systemInstallFile "$tmpSrc" "$sourcePath" 0644
+    rm -f -- "$tmpKey" "$tmpGpg" "$tmpSrc"
+
+    stateRecordSystem "aptRepo" "added the WineHQ $suite repository"
+    systemAptUpdate
+}
+
+function systemEnableService {
+    local service="$1"
+
+    if systemctl is-enabled --quiet "$service" 2>/dev/null; then
+        return 0
+    fi
+
+    if ((optDryRun == 1)); then
+        stateRecordSystem "service" "would enable $service"
+        stateAddUndo "disableService|$service"
+        logInfo "[dry-run] systemctl enable --now $service"
+        return 0
+    fi
+
+    asRoot systemctl enable --now "$service" \
+        || die "Could not enable service: $service" "$afiExitError"
+    stateRecordSystem "service" "enabled $service"
+    stateAddUndo "disableService|$service"
+}
+
+function systemGsettingsSet {
+    local schema="$1"
+    local key="$2"
+    local value="$3"
+    local oldValue
+
+    oldValue="$(gsettings get "$schema" "$key" 2>/dev/null || true)"
+
+    if ((optDryRun == 1)); then
+        stateRecordSystem "gsettings" "$schema.$key=$value (was $oldValue)"
+        stateAddUndo "gsettingsSet|$schema|$key|$oldValue"
+        logInfo "[dry-run] gsettings set $schema $key $value"
+        return 0
+    fi
+
+    gsettings set "$schema" "$key" "$value" \
+        || die "Could not set gsettings $schema $key." "$afiExitError"
+    stateRecordSystem "gsettings" "$schema.$key=$value (was $oldValue)"
+    stateAddUndo "gsettingsSet|$schema|$key|$oldValue"
+}
+
+function systemMimeDefault {
+    local scheme="$1"
+    local handler="$2"
+    local oldHandler
+
+    oldHandler="$(xdg-mime query default "$scheme" 2>/dev/null || true)"
+
+    if ((optDryRun == 1)); then
+        stateRecordSystem "mime" "$scheme=$handler (was $oldHandler)"
+        stateAddUndo "mimeDefault|$scheme|$oldHandler"
+        logInfo "[dry-run] xdg-mime default $handler $scheme"
+        return 0
+    fi
+
+    xdg-mime default "$handler" "$scheme" 2>/dev/null || true
+    stateRecordSystem "mime" "$scheme=$handler (was $oldHandler)"
+    stateAddUndo "mimeDefault|$scheme|$oldHandler"
+}
+
+function depsWineVersionAtLeast {
+    local required="$1"
+    local output
+    local version
+    local major
+    local minor
+    local requiredMajor
+    local requiredMinor
+
+    output="$(wine --version 2>/dev/null | head -n1)"
+    [[ -n "$output" ]] || return 1
+
+    version="${output#wine-}"
+    version="${version%% *}"
+    version="${version%%-*}"
+    major="${version%%.*}"
+    minor="${version#*.}"
+    minor="${minor%%.*}"
+    requiredMajor="${required%%.*}"
+    requiredMinor="${required#*.}"
+
+    [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || return 1
+
+    ((10#$major > 10#$requiredMajor)) && return 0
+    ((10#$major == 10#$requiredMajor && 10#$minor >= 10#$requiredMinor))
+}
+
+function depsPlanCore {
+    local package
+
+    for package in "${afiCorePackages[@]}"; do
+        packagePlanAdd "runtime" "$package" "required runtime tool"
+    done
+}
+
+function depsPlanSpacenavd {
+    local package
+
+    for package in "${afiSpacenavdPackages[@]}"; do
+        packagePlanAdd "spacenavd" "$package" "optional 3D mouse support"
+    done
+}
+
+function depsEnsureWineRuntime {
+    if depsWineVersionAtLeast "11.1"; then
+        logSuccess "System Wine is already 11.1 or newer."
+        return 0
+    fi
+
+    if [[ -z "${platformWinehqSuite:-}" ]]; then
+        die "No WineHQ repository mapping is available for $platformName." \
+            "$afiExitUnsupported" \
+            "Use Ubuntu 22.04 or 24.04, or install Wine 11.1+ manually."
+    fi
+
+    packagePlanAdd "wine" "winehq-staging" "Wine runtime from WineHQ"
+    if ! packagePlanConfirm "wine" \
+        "Add the WineHQ repository and install Wine?"; then
+        die "The Wine runtime was declined." "$afiExitError" \
+            "Install Wine 11.1+ manually or rerun without declining."
+    fi
+
+    systemAddArchitecture "i386"
+    systemAddWinehqRepository
+    systemAptInstall "wine" "${afiWinePackages[@]}"
+
+    if ((optDryRun == 0)) && ! depsWineVersionAtLeast "11.1"; then
+        die "Wine 11.1 or newer is still not available after installation." \
+            "$afiExitError"
+    fi
+}
+
+function depsRunInstall {
+    packagePlanReset
+    depsPlanCore
+
+    if ! packagePlanConfirm "runtime" \
+        "Install the required runtime packages?"; then
+        die "The required runtime packages were declined." "$afiExitError"
+    fi
+    systemAptInstall "runtime" "${afiCorePackages[@]}"
+
+    if ((optWithSpacenavd == 1)); then
+        depsPlanSpacenavd
+        if packagePlanConfirm "spacenavd" \
+            "Install the optional SpaceMouse support?"; then
+            systemAptInstall "spacenavd" "${afiSpacenavdPackages[@]}"
+            systemEnableService "spacenavd"
+        else
+            logWarn "Skipping optional SpaceMouse support."
+        fi
+    fi
+
+    if [[ "${optRuntime:-wine}" == "wine" ]]; then
+        depsEnsureWineRuntime
+    fi
+}
+
 function depsRun {
-    notImplemented "Dependency resolution" "Phase 2"
+    case "$commandName" in
+        install)
+            depsRunInstall
+            ;;
+        build)
+            notImplemented "Build dependency resolution" "Phase 4"
+            ;;
+        *)
+            return 0
+            ;;
+    esac
 }
