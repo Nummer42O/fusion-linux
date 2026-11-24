@@ -1,9 +1,735 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154
 #
-# Fusion installation. Implemented in Phase 5.
+# Fusion installation pipeline.
 #
 
+readonly afiPrebuiltWineUrl="https://github.com/Lolig4/Autodesk-Fusion-360-for-Linux/releases/download/Pre_Build_Wine%2FProton_01.06.26/fusion-wine-build.tar.gz"
+readonly afiPrebuiltProtonUrl="https://github.com/Lolig4/Autodesk-Fusion-360-for-Linux/releases/download/Pre_Build_Wine%2FProton_01.06.26/GE-Proton11-Fusion.tar.gz"
+
+gpuDriver="OpenGL"
+wineBin=""
+wineServerBin=""
+wineBootBin=""
+winetricksBin=""
+winePfx=""
+wineDownloadsDir=""
+wineUser=""
+protonDirectory=""
+protonPrefixDirectory=""
+steamClientPath=""
+steamDirectory=""
+
+function installCheckDisk {
+    local checkDir="$afiInstallDir"
+    local freeKb
+
+    while [[ ! -d "$checkDir" && "$checkDir" != "/" ]]; do
+        checkDir="$(dirname -- "$checkDir")"
+    done
+
+    freeKb="$(df -Pk "$checkDir" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+    [[ -n "$freeKb" ]] \
+        || die "Could not read free disk space for $checkDir." "$afiExitError"
+
+    if ((freeKb < 10 * 1024 * 1024)); then
+        die "At least 10 GB of free disk space is required." \
+            "$afiExitError" \
+            "Free up space or choose another installation directory."
+    fi
+}
+
+function installResolveGpu {
+    local vendor="${optGpu:-auto}"
+
+    if [[ "$vendor" == "auto" ]]; then
+        if command -v lspci >/dev/null 2>&1; then
+            vendor="$(lspci 2>/dev/null \
+                | grep -E 'VGA|3D|Display' \
+                | grep -oE 'NVIDIA|AMD|Intel' \
+                | head -n1)"
+        fi
+    fi
+
+    case "$vendor" in
+        nvidia|NVIDIA|amd|AMD) gpuDriver="DXVK" ;;
+        intel|Intel) gpuDriver="OpenGL" ;;
+        *) gpuDriver="OpenGL" ;;
+    esac
+
+    summaryAddNote "GPU driver selection: $gpuDriver"
+    stateRecordSystem "gpu" "$gpuDriver"
+}
+
+function installFindSteamDir {
+    local candidate
+
+    if [[ -n "${optSteamDir:-}" && -d "$optSteamDir" ]]; then
+        printf '%s' "$optSteamDir"
+        return 0
+    fi
+
+    for candidate in \
+        "$HOME/.local/share/Steam" \
+        "$HOME/.steam/steam" \
+        "$HOME/.steam/root" \
+        "$HOME/.steam/debian-installation"; do
+        if [[ -d "$candidate/steamapps" || -f "$candidate/config/loginusers.vdf" ]]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+function installRuntimeDownloadPrompt {
+    local description="$1"
+
+    ((optYes == 1)) && return 0
+
+    if ! askYesNo "$description" "yes"; then
+        die "The runtime download was declined." "$afiExitError" \
+            "Use --runtime-source=build or install the runtime manually."
+    fi
+}
+
+function installResolveWineFixRuntime {
+    local archive="$afiDownloadDir/fusion-wine-build.tar.gz"
+
+    if [[ -x "$afiWineBuildDir/bin/wine" ]]; then
+        wineBin="$afiWineBuildDir/bin/wine"
+        wineServerBin="$afiWineBuildDir/bin/wineserver"
+        wineBootBin="$afiWineBuildDir/bin/wineboot"
+        stateRecordArtifact "$afiWineBuildDir/bin/wine"
+        return 0
+    fi
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would prepare patched Wine runtime"
+        wineBin="$afiWineBuildDir/bin/wine"
+        wineServerBin="$afiWineBuildDir/bin/wineserver"
+        wineBootBin="$afiWineBuildDir/bin/wineboot"
+        return 0
+    fi
+
+    case "$optRuntimeSource" in
+        build)
+            buildWine
+            ;;
+        prebuilt|auto)
+            installRuntimeDownloadPrompt \
+                "Download the prebuilt patched Wine runtime?"
+            downloadFetch "fusion-wine-build.tar.gz" "$afiPrebuiltWineUrl"
+            rm -rf -- "$afiWineBuildDir"
+            if ! tar -xf "$archive" -C "$afiWorkDir"; then
+                die "Could not extract the patched Wine runtime." "$afiExitError"
+            fi
+            ;;
+        *)
+            die "Invalid runtime source: $optRuntimeSource" "$afiExitUsage"
+            ;;
+    esac
+
+    if [[ ! -x "$afiWineBuildDir/bin/wine" ]]; then
+        die "Patched Wine runtime is missing after preparation." "$afiExitError"
+    fi
+
+    wineBin="$afiWineBuildDir/bin/wine"
+    wineServerBin="$afiWineBuildDir/bin/wineserver"
+    wineBootBin="$afiWineBuildDir/bin/wineboot"
+    stateRecordArtifact "$afiWineBuildDir/bin/wine"
+}
+
+function installResolveProtonRuntime {
+    local archive="$afiDownloadDir/${optProtonVersion}.tar.gz"
+    local tarFile="$afiProtonBuildDir/${optProtonVersion}.tar.gz"
+    local targetRuntime
+
+    protonDirectory="$afiRuntimeDir/$optProtonVersion"
+    protonPrefixDirectory="$afiInstallDir/protonprefix"
+    winePfx="$protonPrefixDirectory/pfx"
+    wineUser="steamuser"
+
+    steamDirectory="$(installFindSteamDir || true)"
+    if [[ -n "$steamDirectory" ]]; then
+        steamClientPath="$steamDirectory"
+    else
+        steamClientPath="$afiRuntimeDir"
+        summaryAddWarning \
+            "No real Steam installation detected; standalone Proton will use $afiRuntimeDir."
+        logWarn "No real Steam installation detected; using the standalone runtime directory."
+    fi
+
+    if [[ -x "$protonDirectory/files/bin/wine" ]]; then
+        stateRecordArtifact "$protonDirectory"
+    elif ((optDryRun == 1)); then
+        logInfo "[dry-run] would prepare Proton $optProtonVersion runtime"
+    else
+        case "$optRuntimeSource" in
+            build)
+                buildProton
+                ;;
+            prebuilt|auto)
+                if [[ "$optProtonVersion" != "$afiDefaultProtonVersion" ]]; then
+                    die "No prebuilt archive is configured for $optProtonVersion." \
+                        "$afiExitUnsupported" \
+                        "Use --runtime-source=build or install that Proton build manually."
+                fi
+                installRuntimeDownloadPrompt \
+                    "Download the prebuilt Proton $optProtonVersion runtime?"
+                downloadFetch "${optProtonVersion}.tar.gz" "$afiPrebuiltProtonUrl"
+                ;;
+            *)
+                die "Invalid runtime source: $optRuntimeSource" "$afiExitUsage"
+                ;;
+        esac
+
+        if [[ "$optRuntimeSource" == "build" ]]; then
+            [[ -f "$tarFile" ]] \
+                || die "Proton build archive is missing: $tarFile" "$afiExitError"
+            ensureDir "$afiRuntimeDir"
+            rm -rf -- "$protonDirectory"
+            tar -xf "$tarFile" -C "$afiRuntimeDir" \
+                || die "Could not extract the Proton build." "$afiExitError"
+        elif [[ -f "$archive" ]]; then
+            ensureDir "$afiRuntimeDir"
+            rm -rf -- "$protonDirectory"
+            tar -xf "$archive" -C "$afiRuntimeDir" \
+                || die "Could not extract the Proton runtime." "$afiExitError"
+        fi
+    fi
+
+    if ((optDryRun == 0)) && [[ ! -x "$protonDirectory/files/bin/wine" ]]; then
+        die "Proton runtime is missing after preparation: $protonDirectory" \
+            "$afiExitError"
+    fi
+
+    wineBin="$protonDirectory/files/bin/wine"
+    wineServerBin="$protonDirectory/files/bin/wineserver"
+
+    if ((optInstallToSteam == 1)); then
+        if [[ -n "$steamDirectory" && -d "$steamDirectory/compatibilitytools.d" ]]; then
+            targetRuntime="$steamDirectory/compatibilitytools.d/$optProtonVersion"
+            rm -rf -- "$targetRuntime"
+            cp -a -- "$protonDirectory" "$targetRuntime" \
+                || die "Could not install Proton into Steam." "$afiExitError"
+            stateRecordArtifact "$targetRuntime"
+            stateRecordSystem "steam" "installed Proton $optProtonVersion"
+        else
+            logWarn "Skipping Steam installation: no real compatibilitytools.d found."
+        fi
+    fi
+
+    stateRecordArtifact "$protonDirectory"
+}
+
+function installResolveRuntime {
+    case "${optRuntime:-wine}" in
+        wine)
+            if ((optDryRun == 0)); then
+                command -v wine >/dev/null 2>&1 \
+                    || die "Wine is not installed." "$afiExitError"
+            fi
+            wineBin="wine"
+            wineServerBin="wineserver"
+            wineBootBin="wineboot"
+            winePfx="$afiInstallDir/wineprefixes/default"
+            wineUser="${USER:-$(id -un)}"
+            stateRecordSystem "runtime" "system Wine"
+            ;;
+        wine-fix)
+            installResolveWineFixRuntime
+            winePfx="$afiInstallDir/wineprefixes/default"
+            wineUser="${USER:-$(id -un)}"
+            stateRecordSystem "runtime" "patched Wine"
+            ;;
+        proton)
+            installResolveProtonRuntime
+            stateRecordSystem "runtime" "Proton $optProtonVersion"
+            ;;
+        *)
+            die "Invalid runtime: $optRuntime" "$afiExitUsage"
+            ;;
+    esac
+
+    export WINEPREFIX="$winePfx"
+    export WINE="$wineBin"
+    export WINESERVER="$wineServerBin"
+    wineDownloadsDir="$winePfx/drive_c/users/$wineUser/Downloads"
+    if [[ "${optRuntime:-wine}" == "proton" ]]; then
+        export USER="$wineUser"
+        export STEAM_COMPAT_CLIENT_INSTALL_PATH="$steamClientPath"
+        export STEAM_COMPAT_DATA_PATH="$protonPrefixDirectory"
+    fi
+}
+
+function installStepDependencies {
+    depsRun
+}
+
+function installStepDownloads {
+    downloadRun
+    downloadGpuAssets "$gpuDriver"
+}
+
+function installCopyFile {
+    local source="$1"
+    local dest="$2"
+    local mode="${3:-0644}"
+    local action="created"
+
+    [[ -f "$source" ]] \
+        || die "Installer file is missing: $source" "$afiExitError"
+    [[ -e "$dest" ]] && action="modified"
+
+    ensureDir "$(dirname -- "$dest")"
+    cp -f -- "$source" "$dest" \
+        || die "Could not copy file: $dest" "$afiExitError"
+    chmod "$mode" "$dest"
+    stateRecordFile "$action" "$dest"
+}
+
+function installStepPrefix {
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would create or reuse the Wine prefix: $winePfx"
+        return 0
+    fi
+
+    ensureDir "$afiInstallDir/bin"
+    ensureDir "$afiInstallDir/logs"
+    ensureDir "$afiInstallDir/resources/graphics"
+    ensureDir "$afiInstallDir/resources/styles"
+    ensureDir "$(dirname -- "$winePfx")"
+
+    if [[ -d "$winePfx" && "${optPrefixMode:-reuse}" == "reuse" ]]; then
+        logInfo "Reusing existing Wine prefix: $winePfx"
+    else
+        logInfo "Creating Wine prefix: $winePfx"
+        rm -rf -- "$winePfx"
+        ensureDir "$winePfx"
+    fi
+
+    export WINEPREFIX="$winePfx"
+    export WINE="$wineBin"
+    export WINESERVER="$wineServerBin"
+
+    if [[ "${optRuntime:-wine}" == "proton" ]]; then
+        export USER="$wineUser"
+        export STEAM_COMPAT_CLIENT_INSTALL_PATH="$steamClientPath"
+        export STEAM_COMPAT_DATA_PATH="$protonPrefixDirectory"
+        if ! "$protonDirectory/proton" run wineboot --init; then
+            die "Could not initialise the Proton prefix." "$afiExitError"
+        fi
+    else
+        if ! "$wineBootBin" --init; then
+            die "Could not initialise the Wine prefix." "$afiExitError"
+        fi
+    fi
+
+    "$wineServerBin" -w || true
+    stateRecordSystem "prefix" "$winePfx"
+}
+
+function installRunLogged {
+    local log="$1"
+    shift
+
+    if ! "$@" >>"$log" 2>&1; then
+        die "Command failed: $*" "$afiExitError" "See $log"
+    fi
+}
+
+function installStepWinetricks {
+    local logDir="$afiInstallDir/logs"
+    local pinnedDir
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would configure the Wine prefix with winetricks"
+        return 0
+    fi
+
+    winetricksBin="$afiInstallDir/bin/winetricks"
+    installCopyFile "$afiDownloadDir/winetricks" "$winetricksBin" 0755
+
+    wineDownloadsDir="$winePfx/drive_c/users/$wineUser/Downloads"
+    ensureDir "$(dirname -- "$wineDownloadsDir")"
+    rm -rf -- "$wineDownloadsDir"
+    ln -s "$afiDownloadDir" "$wineDownloadsDir"
+    stateRecordSystem "downloads" "linked $wineDownloadsDir"
+
+    export WINEPREFIX="$winePfx"
+    export WINE="$wineBin"
+    export WINESERVER="$wineServerBin"
+
+    logInfo "Applying the winetricks sandbox..."
+    installRunLogged "$logDir/winetricks_sandbox.log" \
+        "$winetricksBin" -q sandbox
+
+    logInfo "Installing Windows components (this can take a while)..."
+    installRunLogged "$logDir/winetricks_components.log" \
+        "$winetricksBin" -q atmlib gdiplus corefonts cjkfonts \
+        dotnet20 dotnet48 msxml4 msxml6 vcrun2022 fontsmooth=rgb \
+        winhttp win10
+    installRunLogged "$logDir/winetricks_cjkfonts_2.log" \
+        "$winetricksBin" -q cjkfonts
+    installRunLogged "$logDir/winetricks_win11.log" \
+        "$winetricksBin" -q win11
+
+    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+        /v "adpclientservice.exe" /t REG_SZ /d native /f
+    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+        /v "AdCefWebBrowser.exe" /t REG_SZ /d builtin /f
+    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+        /v "msvcp140" /t REG_SZ /d native /f
+    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+        /v "mfc140u" /t REG_SZ /d native /f
+    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+        /v "bcp47langs" /t REG_SZ /d "" /f
+    "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
+        /v "Managed" /t REG_SZ /d "Y" /f
+    "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
+        /v "Decorated" /t REG_SZ /d "Y" /f
+
+    if ! timeout -k 5m 10m "$wineBin" \
+        "$wineDownloadsDir/MicrosoftEdgeWebView2RuntimeInstallerX64.exe" \
+        /silent /install >>"$logDir/WebView2_install.log" 2>&1; then
+        logWarn "WebView2 installation did not complete successfully."
+    fi
+
+    if [[ "$gpuDriver" == "DXVK" ]]; then
+        logInfo "Installing DXVK..."
+        installRunLogged "$logDir/winetricks_dxvk.log" \
+            "$winetricksBin" -q dxvk
+        installRunLogged "$logDir/dxvk_registry.log" \
+            "$wineBin" regedit.exe \
+            "C:\\users\\$wineUser\\Downloads\\DXVK\\DXVK.reg"
+    fi
+
+    pinnedDir="$winePfx/drive_c/users/$wineUser/AppData/Roaming/Microsoft/Internet Explorer/Quick Launch/User Pinned"
+    ensureDir "$pinnedDir"
+
+    stateRecordSystem "winetricks" "components installed"
+}
+
+function installFixDeviceSettings {
+    local productionDir="$winePfx/drive_c/Program Files/Autodesk/webdeploy/production"
+    local dllPath
+    local expectedPath
+
+    [[ -d "$productionDir" ]] || return 0
+
+    while IFS= read -r -d '' dllPath; do
+        expectedPath="$(dirname -- "$(dirname -- "$dllPath")")/DeviceSettingsProvider.dll"
+        if [[ ! -f "$expectedPath" ]]; then
+            ln -sf "$dllPath" "$expectedPath"
+            stateRecordSystem "dll" "linked $expectedPath"
+        fi
+    done < <(find "$productionDir" -path '*/ADPCER/DeviceSettingsProvider.dll' -print0 2>/dev/null)
+}
+
+function installPatchSiappdll {
+    local qtFile
+    local targetDir
+
+    qtFile="$(find "$winePfx" -name 'Qt6WebEngineCore.dll' -printf '%T+ %p\n' 2>/dev/null \
+        | sort -r | head -n1 | sed -r 's/^[^ ]+ //')"
+
+    if [[ -z "$qtFile" ]]; then
+        logWarn "Qt6WebEngineCore.dll not found; skipping the SpaceMouse patch."
+        return 0
+    fi
+
+    targetDir="$(dirname -- "$qtFile")"
+    if [[ -f "$targetDir/siappdll.dll" ]]; then
+        cp -f "$targetDir/siappdll.dll" "$targetDir/siappdll.dll.bak"
+    fi
+    cp -f "$afiDownloadDir/siappdll.dll" "$targetDir/siappdll.dll" \
+        || die "Could not patch siappdll.dll." "$afiExitError"
+    stateRecordSystem "siappdll" "patched $targetDir/siappdll.dll"
+}
+
+function installCopyGpuOptions {
+    local options="$afiDownloadDir/$gpuDriver/NMachineSpecificOptions.xml"
+    local base
+    local target
+
+    if [[ ! -f "$options" ]]; then
+        logWarn "GPU options file not found: $options"
+        return 0
+    fi
+
+    for base in \
+        "$winePfx/drive_c/users/$wineUser/AppData/Roaming" \
+        "$winePfx/drive_c/users/$wineUser/AppData/Local" \
+        "$winePfx/drive_c/users/$wineUser/Application Data"; do
+        target="$base/Autodesk/Neutron Platform/Options"
+        ensureDir "$target"
+        cp -f "$options" "$target/NMachineSpecificOptions.xml" \
+            || die "Could not copy GPU options into $target." "$afiExitError"
+        stateRecordFile "modified" "$target/NMachineSpecificOptions.xml"
+    done
+}
+
+function installStepClient {
+    local logDir="$afiInstallDir/logs"
+    local installer
+    local fusionExe
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would install the Fusion client into $winePfx"
+        return 0
+    fi
+
+    installer="$wineDownloadsDir/FusionClientInstaller.exe"
+    [[ -f "$installer" ]] \
+        || die "Fusion client installer is missing: $installer" "$afiExitError"
+
+    logInfo "Installing the Autodesk Fusion client..."
+    if ! timeout -k 10m 9m "$wineBin" "$installer" --quiet \
+        >>"$logDir/FusionClientInstaller_1.log" 2>&1; then
+        logWarn "The first Fusion client installation pass did not exit cleanly."
+    fi
+
+    if ! timeout -k 5m 1m "$wineBin" "$installer" --quiet \
+        >>"$logDir/FusionClientInstaller_2.log" 2>&1; then
+        logWarn "The second Fusion client installation pass did not exit cleanly."
+    fi
+
+    fusionExe="$(find "$winePfx" -name 'Fusion360.exe' -print -quit 2>/dev/null || true)"
+    if [[ -z "$fusionExe" ]]; then
+        logWarn "Fusion360.exe was not found after the client installation."
+    else
+        stateRecordArtifact "$fusionExe"
+    fi
+
+    installFixDeviceSettings
+    installPatchSiappdll
+    installCopyGpuOptions
+    stateRecordSystem "client" "Autodesk Fusion client installed"
+}
+
+function installWriteFile {
+    local dest="$1"
+    local mode="$2"
+    local content="$3"
+    local action="created"
+
+    [[ -e "$dest" ]] && action="modified"
+    ensureDir "$(dirname -- "$dest")"
+    printf '%s' "$content" >"$dest" \
+        || die "Could not write file: $dest" "$afiExitError"
+    chmod "$mode" "$dest"
+    stateRecordFile "$action" "$dest"
+}
+
+function installWriteLauncher {
+    local launcher="$afiInstallDir/bin/autodesk_fusion_launcher.sh"
+    local idmLauncher="$afiInstallDir/bin/autodesk_fusion_idm.sh"
+    local action="created"
+    local idmAction="created"
+
+    [[ -e "$launcher" ]] && action="modified"
+    [[ -e "$idmLauncher" ]] && idmAction="modified"
+
+    ensureDir "$afiInstallDir/bin"
+    {
+        printf '#!/usr/bin/env bash\n'
+        printf 'set -euo pipefail\n\n'
+        printf 'WINEPREFIX=%q\n' "$winePfx"
+        printf 'export WINEPREFIX\n'
+        printf 'WINESERVER=%q\n' "$wineServerBin"
+        printf 'WINE=%q\n' "$wineBin"
+        printf 'PROTON=%q\n' "${protonDirectory:+$protonDirectory/proton}"
+        printf 'STEAM_COMPAT_CLIENT_INSTALL_PATH=%q\n' "$steamClientPath"
+        printf 'STEAM_COMPAT_DATA_PATH=%q\n' "$protonPrefixDirectory"
+        printf 'USER=%q\n' "$wineUser"
+        printf 'export USER\n\n'
+        printf 'LAUNCHER="$(find "$WINEPREFIX" -name Fusion360.exe -printf "%%T+ %%p\\n" | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'
+        printf 'if [[ -z "$LAUNCHER" ]]; then\n'
+        printf '    echo "Fusion360.exe was not found in $WINEPREFIX" >&2\n'
+        printf '    exit 1\n'
+        printf 'fi\n\n'
+        printf 'if [[ -n "$PROTON" ]]; then\n'
+        printf '    STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_COMPAT_CLIENT_INSTALL_PATH" \\\n'
+        printf '    STEAM_COMPAT_DATA_PATH="$STEAM_COMPAT_DATA_PATH" \\\n'
+        printf '    "$PROTON" run "$LAUNCHER"\n'
+        printf 'else\n'
+        printf '    "$WINE" "$LAUNCHER"\n'
+        printf 'fi\n'
+    } >"$launcher"
+    chmod 0755 "$launcher"
+    stateRecordFile "$action" "$launcher"
+
+    {
+        printf '#!/usr/bin/env bash\n'
+        printf 'set -euo pipefail\n\n'
+        printf 'WINEPREFIX=%q\n' "$winePfx"
+        printf 'export WINEPREFIX\n'
+        printf 'WINE=%q\n' "$wineBin"
+        printf 'PROTON=%q\n' "${protonDirectory:+$protonDirectory/proton}"
+        printf 'STEAM_COMPAT_CLIENT_INSTALL_PATH=%q\n' "$steamClientPath"
+        printf 'STEAM_COMPAT_DATA_PATH=%q\n' "$protonPrefixDirectory"
+        printf 'USER=%q\n' "$wineUser"
+        printf 'export USER\n\n'
+        printf 'IDM="$(find "$WINEPREFIX" -name AdskIdentityManager.exe -print -quit)"\n'
+        printf 'if [[ -z "$IDM" ]]; then\n'
+        printf '    echo "AdskIdentityManager.exe was not found in $WINEPREFIX" >&2\n'
+        printf '    exit 1\n'
+        printf 'fi\n\n'
+        printf 'if [[ -n "$PROTON" ]]; then\n'
+        printf '    STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_COMPAT_CLIENT_INSTALL_PATH" \\\n'
+        printf '    STEAM_COMPAT_DATA_PATH="$STEAM_COMPAT_DATA_PATH" \\\n'
+        printf '    "$PROTON" run "$IDM" "$@"\n'
+        printf 'else\n'
+        printf '    "$WINE" "$IDM" "$@"\n'
+        printf 'fi\n'
+    } >"$idmLauncher"
+    chmod 0755 "$idmLauncher"
+    stateRecordFile "$idmAction" "$idmLauncher"
+}
+
+function installStepDesktop {
+    local applicationsDir="$HOME/.local/share/applications"
+    local desktopFile="$applicationsDir/autodesk-fusion-${afiInstallId}.desktop"
+    local idmDesktop="$applicationsDir/adskidmgr-opener-${afiInstallId}.desktop"
+    local currentHandler
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would create desktop entries and the launcher"
+        return 0
+    fi
+
+    ensureDir "$applicationsDir"
+    installCopyFile "$afiDownloadDir/autodesk_fusion.svg" \
+        "$afiInstallDir/resources/graphics/autodesk_fusion.svg" 0644
+    installWriteLauncher
+
+    installWriteFile "$desktopFile" 0644 "[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Autodesk Fusion
+Comment=Autodesk Fusion on Linux
+Exec=\"$afiInstallDir/bin/autodesk_fusion_launcher.sh\"
+Path=$afiInstallDir/bin
+Icon=$afiInstallDir/resources/graphics/autodesk_fusion.svg
+Terminal=false
+Categories=Graphics;3DGraphics;
+StartupNotify=true
+"
+
+    installWriteFile "$idmDesktop" 0644 "[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Autodesk Fusion Identity Manager
+Comment=Handles Autodesk identity callbacks
+Exec=\"$afiInstallDir/bin/autodesk_fusion_idm.sh\" %u
+MimeType=x-scheme-handler/adskidmgr;
+NoDisplay=true
+Terminal=false
+"
+
+    update-desktop-database "$applicationsDir" 2>/dev/null || true
+
+    currentHandler="$(xdg-mime query default x-scheme-handler/adskidmgr 2>/dev/null || true)"
+    if ((optSetDefault == 1)) || [[ -z "$currentHandler" ]]; then
+        systemMimeDefault "x-scheme-handler/adskidmgr" \
+            "adskidmgr-opener-${afiInstallId}.desktop"
+    else
+        logInfo "Keeping existing adskidmgr MIME handler: $currentHandler"
+    fi
+
+    stateRecordSystem "desktop" "created $desktopFile"
+}
+
+function installRunExtension {
+    local file="$1"
+    local logFile="$afiInstallDir/logs/extensions.log"
+
+    if [[ ! -f "$afiDownloadDir/extensions/$file" ]]; then
+        logWarn "Extension package is missing: $file"
+        return 0
+    fi
+
+    if [[ "$file" == *.msi ]]; then
+        if ! "$wineBin" msiexec /i \
+            "C:\\users\\$wineUser\\Downloads\\extensions\\$file" /quiet \
+            >>"$logFile" 2>&1; then
+            logWarn "Extension installation failed: $file"
+            return 0
+        fi
+    else
+        if ! "$wineBin" "$wineDownloadsDir/extensions/$file" \
+            >>"$logFile" 2>&1; then
+            logWarn "Extension installation failed: $file"
+            return 0
+        fi
+    fi
+
+    stateRecordSystem "extension" "$file"
+}
+
+function installStepExtensions {
+    local extensions="${optExtensions:-}"
+    local names=()
+    local name
+    local entry
+    local file
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would install extensions: ${extensions:-none}"
+        return 0
+    fi
+
+    [[ -n "$extensions" ]] || return 0
+    [[ "$extensions" == "all" ]] && extensions="$afiAllExtensionNames"
+    IFS=',' read -r -a names <<<"$extensions"
+
+    for name in "${names[@]}"; do
+        name="${name# }"
+        name="${name% }"
+        [[ -n "$name" ]] || continue
+
+        entry="${afiExtensionFiles[$name]-}"
+        if [[ -z "$entry" ]]; then
+            logWarn "Unknown extension requested: $name"
+            continue
+        fi
+
+        file="${entry%%|*}"
+        installRunExtension "$file"
+    done
+}
+
+function installFinalize {
+    stateRecordSystem "install" "completed"
+    summaryAddNote "Launcher: $afiInstallDir/bin/autodesk_fusion_launcher.sh"
+    logSuccess "Autodesk Fusion installation completed: $afiInstallDir"
+}
+
 function installRun {
-    notImplemented "Fusion installation" "Phase 5"
+    stateStartInstall
+    installCheckDisk
+    installResolveGpu
+
+    stepRegister "dependencies" "" "installStepDependencies" ""
+    stepRegister "downloads" "" "installStepDownloads" ""
+    stepRegister "prefix" "" "installStepPrefix" ""
+    stepRegister "winetricks" "" "installStepWinetricks" ""
+    stepRegister "client" "" "installStepClient" ""
+    stepRegister "extensions" "" "installStepExtensions" ""
+    stepRegister "desktop" "" "installStepDesktop" ""
+
+    stepRun "dependencies"
+    stepRun "downloads"
+
+    installResolveRuntime
+
+    stepRun "prefix"
+    stepRun "winetricks"
+    stepRun "client"
+    stepRun "extensions"
+    stepRun "desktop"
+
+    installFinalize
 }

@@ -20,6 +20,7 @@ afiCorePackages=(
     mokutil
     p7zip
     p7zip-full
+    pciutils
     python3
     samba
     wget
@@ -580,8 +581,11 @@ function depsPlanWineBuild {
     done
 }
 
+# shellcheck disable=SC2120
 function depsRunBuild {
-    case "$optBuildTarget" in
+    local target="${1:-$optBuildTarget}"
+
+    case "$target" in
         wine)
             packagePlanReset
             depsPlanWineBuild

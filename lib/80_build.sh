@@ -41,7 +41,7 @@ function buildWine {
         return 0
     fi
 
-    depsRunBuild
+    depsRunBuild wine
 
     if ((optDryRun == 1)); then
         logInfo "[dry-run] would build patched Wine $wineVersion"
@@ -104,11 +104,12 @@ function buildWine {
 }
 
 function buildProtonNativePlaceholder {
+    local buildName="${optProtonVersion:-$afiDefaultProtonVersion}"
     local spikeScript="$afiInstallerDir/spike/proton-native/run.sh"
 
     if ((optDryRun == 1)); then
         logInfo "[dry-run] native Proton build requires the spike script: $spikeScript"
-        stateRecordArtifact "$afiProtonBuildDir/$afiDefaultProtonVersion.tar.gz"
+        stateRecordArtifact "$afiProtonBuildDir/${buildName}.tar.gz"
         return 0
     fi
 
@@ -121,7 +122,8 @@ function buildProtonNativePlaceholder {
 
 function buildProton {
     local mode="$optBuildMode"
-    local tarFile="$afiProtonBuildDir/$afiDefaultProtonVersion.tar.gz"
+    local buildName="${optProtonVersion:-$afiDefaultProtonVersion}"
+    local tarFile="$afiProtonBuildDir/${buildName}.tar.gz"
 
     if [[ "$mode" == "auto" ]]; then
         if command -v docker >/dev/null 2>&1 \
@@ -144,10 +146,10 @@ function buildProton {
         return 0
     fi
 
-    depsRunBuild
+    depsRunBuild proton
 
     if ((optDryRun == 1)); then
-        logInfo "[dry-run] would build patched Proton $afiDefaultProtonVersion"
+        logInfo "[dry-run] would build patched Proton $buildName"
         stateRecordArtifact "$tarFile"
         return 0
     fi
@@ -185,7 +187,7 @@ function buildProton {
     stepBegin 4 "Configuring Proton"
     if ! ( cd "$afiProtonBuildDir" \
         && "$afiProtonSourceDir/configure.sh" \
-            --build-name="$afiDefaultProtonVersion" ); then
+            --build-name="$buildName" ); then
         stepEnd "fail"
         die "Proton configure failed." "$afiExitError"
     fi
@@ -204,7 +206,7 @@ function buildProton {
     fi
 
     stateRecordArtifact "$tarFile"
-    stateRecordSystem "build" "patched Proton $afiDefaultProtonVersion"
+    stateRecordSystem "build" "patched Proton $buildName"
     logSuccess "Patched Proton build complete: $tarFile"
 }
 

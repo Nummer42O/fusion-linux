@@ -107,12 +107,40 @@ function stateFinish {
 }
 
 function stateStartInstall {
+    local existingId
+    local existingRuntime
+    local existingProton
+
     ((optDryRun == 1)) && return 0
     ((afiStateInitialized == 1)) || stateInit
 
+    afiInstallManifestFile="$afiInstallManifestDir/manifest"
+
+    if [[ -f "$afiInstallManifestFile" ]]; then
+        existingId="$(stateManifestGet id)"
+        existingRuntime="$(stateManifestGet runtime)"
+        existingProton="$(stateManifestGet protonVersion)"
+
+        if [[ -n "$existingId" \
+            && "$existingRuntime" == "${optRuntime:-wine}" \
+            && "$existingProton" == "${optProtonVersion:-}" ]]; then
+            afiInstallId="$existingId"
+            afiWorkManifestFile="$afiManifestDir/${afiInstallId}.manifest"
+            ensureDir "$afiManifestDir"
+            afiUndoCounter="$(grep -c '^undo\.' "$afiInstallManifestFile" 2>/dev/null || true)"
+            stateManifestSet "state" "installing"
+            stateManifestSet "updatedAt" "$(date -Iseconds)"
+            stateCopyManifest
+            stateRegistryUpsert "$afiInstallId" "installing" \
+                "${optRuntime:-}" "$afiInstallDir"
+            stateJournal "install" "resume" "$afiInstallId $afiInstallDir"
+            summaryAddNote "Resuming install ID: $afiInstallId"
+            return 0
+        fi
+    fi
+
     afiInstallId="$(date +%Y%m%d-%H%M%S)-$$"
     afiUndoCounter=0
-    afiInstallManifestFile="$afiInstallManifestDir/manifest"
     afiWorkManifestFile="$afiManifestDir/${afiInstallId}.manifest"
 
     ensureDir "$afiInstallManifestDir"
