@@ -444,6 +444,8 @@ function cliResolvePaths {
     afiRuntimeDir="$(resolvePath "${optRuntimeDir:-$afiInstallDir/runtime}")"
     afiStateHome="$(resolvePath "${XDG_STATE_HOME:-$HOME/.local/state}/autodesk-fusion")"
     afiRegistryFile="$afiStateHome/registry"
+    afiStateJournalDir="$afiStateHome/journal"
+    afiStateLockFile="$afiStateHome/lock"
 
     afiReportDir="$afiWorkDir/reports"
     afiManifestDir="$afiWorkDir/manifests"

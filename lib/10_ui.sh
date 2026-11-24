@@ -23,6 +23,13 @@ afiSummaryExitCode=""
 afiSummarySteps=()
 afiSummaryWarnings=()
 afiSummaryNotes=()
+afiSummaryFilesCreated=()
+afiSummaryFilesModified=()
+afiSummaryFilesRemoved=()
+afiSummaryPackagesInstalled=()
+afiSummaryPackagesRemoved=()
+afiSummarySystemChanges=()
+afiSummaryArtifacts=()
 
 afiStepIndex=0
 afiStepTotal=0
@@ -106,7 +113,7 @@ function summaryAddWarning {
     local warning="$1"
     local existing
 
-    for existing in "${afiSummaryWarnings[@]-}"; do
+    for existing in "${afiSummaryWarnings[@]}"; do
         [[ "$existing" == "$warning" ]] && return 0
     done
     afiSummaryWarnings+=("$warning")
@@ -116,10 +123,105 @@ function summaryAddNote {
     local note="$1"
     local existing
 
-    for existing in "${afiSummaryNotes[@]-}"; do
+    for existing in "${afiSummaryNotes[@]}"; do
         [[ "$existing" == "$note" ]] && return 0
     done
     afiSummaryNotes+=("$note")
+}
+
+function summaryArrayContains {
+    local arrayName="$1"
+    local value="$2"
+    local -n arrayRef="$arrayName"
+    local item
+
+    for item in "${arrayRef[@]}"; do
+        [[ "$item" == "$value" ]] && return 0
+    done
+    return 1
+}
+
+function summaryArrayRemove {
+    local arrayName="$1"
+    local value="$2"
+    local -n arrayRef="$arrayName"
+    local item
+    local -a rebuilt=()
+
+    for item in "${arrayRef[@]}"; do
+        [[ "$item" == "$value" ]] || rebuilt+=("$item")
+    done
+
+    if ((${#rebuilt[@]} == 0)); then
+        arrayRef=()
+    else
+        arrayRef=("${rebuilt[@]}")
+    fi
+}
+
+function summaryAddFile {
+    local action="$1"
+    local path="$2"
+
+    case "$action" in
+        created)
+            summaryArrayRemove "afiSummaryFilesModified" "$path"
+            summaryArrayRemove "afiSummaryFilesRemoved" "$path"
+            if ! summaryArrayContains "afiSummaryFilesCreated" "$path"; then
+                afiSummaryFilesCreated+=("$path")
+            fi
+            ;;
+        modified)
+            summaryArrayRemove "afiSummaryFilesCreated" "$path"
+            summaryArrayRemove "afiSummaryFilesRemoved" "$path"
+            if ! summaryArrayContains "afiSummaryFilesModified" "$path"; then
+                afiSummaryFilesModified+=("$path")
+            fi
+            ;;
+        removed)
+            summaryArrayRemove "afiSummaryFilesCreated" "$path"
+            summaryArrayRemove "afiSummaryFilesModified" "$path"
+            if ! summaryArrayContains "afiSummaryFilesRemoved" "$path"; then
+                afiSummaryFilesRemoved+=("$path")
+            fi
+            ;;
+        *) return 0 ;;
+    esac
+}
+
+function summaryAddPackage {
+    local action="$1"
+    local name="$2"
+
+    case "$action" in
+        installed)
+            if ! summaryArrayContains "afiSummaryPackagesInstalled" "$name"; then
+                afiSummaryPackagesInstalled+=("$name")
+            fi
+            ;;
+        removed)
+            if ! summaryArrayContains "afiSummaryPackagesRemoved" "$name"; then
+                afiSummaryPackagesRemoved+=("$name")
+            fi
+            ;;
+        *) return 0 ;;
+    esac
+}
+
+function summaryAddSystem {
+    local detail="$1"
+
+    if ! summaryArrayContains "afiSummarySystemChanges" "$detail"; then
+        afiSummarySystemChanges+=("$detail")
+    fi
+}
+
+function summaryAddArtifact {
+    local path="$1"
+
+    if ! summaryArrayContains "afiSummaryArtifacts" "$path"; then
+        afiSummaryArtifacts+=("$path")
+    fi
 }
 
 function die {
@@ -226,7 +328,18 @@ function summaryStart {
     afiSummarySteps=()
     afiSummaryWarnings=()
     afiSummaryNotes=()
+    afiSummaryFilesCreated=()
+    afiSummaryFilesModified=()
+    afiSummaryFilesRemoved=()
+    afiSummaryPackagesInstalled=()
+    afiSummaryPackagesRemoved=()
+    afiSummarySystemChanges=()
+    afiSummaryArtifacts=()
     afiSummaryPrinted=0
+    afiStepIndex=0
+    afiStepTotal=0
+    afiStepCurrentName=""
+    afiStepCurrentStart=0
 
     case "$afiSummaryCommand" in
         install|uninstall|build|clean)
@@ -250,7 +363,30 @@ function summaryElapsed {
     printf '%s' "$((now - afiSummaryStart))"
 }
 
+function summaryRenderList {
+    local title="$1"
+    local arrayName="$2"
+    local mode="$3"
+    local -n listRef="$arrayName"
+    local item
+    local count=${#listRef[@]}
+
+    if [[ "$mode" == "full" ]]; then
+        if ((count > 0)); then
+            printf '%s:\n' "$title"
+            for item in "${listRef[@]}"; do
+                printf '  - %s\n' "$item"
+            done
+        else
+            printf '%s: none\n' "$title"
+        fi
+    else
+        printf '%s: %d\n' "$title" "$count"
+    fi
+}
+
 function summaryRenderText {
+    local mode="${1:-brief}"
     local result="${afiSummaryResult:-unknown}"
     local exitCode="${afiSummaryExitCode:-?}"
     local platform="${platformName:-unknown}"
@@ -271,6 +407,14 @@ function summaryRenderText {
     printf 'Install dir: %s\n' "${afiInstallDir:-unset}"
     printf 'Runtime dir: %s\n' "${afiRuntimeDir:-unset}"
     printf 'State dir: %s\n' "${afiStateHome:-unset}"
+    printf 'Journal: %s\n' "${afiCurrentJournal:-unset}"
+
+    if [[ -n "${afiRunId:-}" ]]; then
+        printf 'Run ID: %s\n' "$afiRunId"
+    fi
+    if [[ -n "${afiInstallId:-}" ]]; then
+        printf 'Install ID: %s\n' "$afiInstallId"
+    fi
 
     if [[ "$afiSummaryCommand" == "install" ]]; then
         printf 'Runtime: %s\n' "${optRuntime:-unknown}"
@@ -310,8 +454,13 @@ function summaryRenderText {
         done
     fi
 
-    printf 'Files changed: none recorded\n'
-    printf 'Packages changed: none recorded\n'
+    summaryRenderList "Files created" "afiSummaryFilesCreated" "$mode"
+    summaryRenderList "Files modified" "afiSummaryFilesModified" "$mode"
+    summaryRenderList "Files removed" "afiSummaryFilesRemoved" "$mode"
+    summaryRenderList "Packages installed" "afiSummaryPackagesInstalled" "$mode"
+    summaryRenderList "Packages removed" "afiSummaryPackagesRemoved" "$mode"
+    summaryRenderList "System changes" "afiSummarySystemChanges" "$mode"
+    summaryRenderList "Artifacts" "afiSummaryArtifacts" "$mode"
 
     if [[ ${optDryRun:-0} -eq 1 ]]; then
         printf 'Mode: dry-run\n'
@@ -365,11 +514,21 @@ function summaryOnExit {
         afiSummaryResult="dry-run"
     fi
 
+    if declare -F stateFinish >/dev/null 2>&1; then
+        stateFinish "$status" || true
+    fi
+
+    local brief full
+    brief="$(summaryRenderText brief)"
+    full="$(summaryRenderText full)"
+
     printf '\n'
-    local content
-    content="$(summaryRenderText)"
-    printf '%s\n' "$content"
-    summaryWriteReport "$content"
+    if ((optVerbose == 1)); then
+        printf '%s\n' "$full"
+    else
+        printf '%s\n' "$brief"
+    fi
+    summaryWriteReport "$full"
 
     if ((optDryRun == 1)); then
         printf 'Report: not written (dry-run)\n'

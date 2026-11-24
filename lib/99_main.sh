@@ -33,6 +33,7 @@ function main {
 
     if [[ "$commandName" != "status" ]]; then
         platformValidateWorkdir
+        stateInit
     fi
 
     case "$commandName" in

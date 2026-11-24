@@ -11,10 +11,29 @@ function statusRun {
     local warning
     local warningsJson=""
     local separator=""
+    local registryJson=""
+    local registrySeparator=""
+    local registryCount=0
+    local registryLines=()
+    local id
+    local state
+    local runtime
+    local installDir
+    local updatedAt
 
     [[ -d "$afiInstallDir" ]] && installed="yes"
     [[ -f "$afiRegistryFile" ]] && registry="yes"
     [[ -f "$afiInstallManifestDir/manifest" ]] && manifest="yes"
+
+    if [[ -s "$afiRegistryFile" ]]; then
+        while IFS=$'\t' read -r id state runtime installDir updatedAt; do
+            [[ -n "$id" ]] || continue
+            registryCount=$((registryCount + 1))
+            registryLines+=("$id | $state | ${runtime:-none} | $installDir | ${updatedAt:-unknown}")
+            registryJson+="${registrySeparator}{\"id\":\"$(jsonEscape "$id")\",\"state\":\"$(jsonEscape "$state")\",\"runtime\":\"$(jsonEscape "$runtime")\",\"installDir\":\"$(jsonEscape "$installDir")\",\"updatedAt\":\"$(jsonEscape "$updatedAt")\"}"
+            registrySeparator=","
+        done <"$afiRegistryFile"
+    fi
 
     if ((${#afiSummaryWarnings[@]} > 0)); then
         for warning in "${afiSummaryWarnings[@]}"; do
@@ -37,8 +56,10 @@ function statusRun {
         printf '"stateDir":"%s",' "$(jsonEscape "$afiStateHome")"
         printf '"registry":"%s",' "$(jsonEscape "$afiRegistryFile")"
         printf '"registryPresent":%s,' "$([[ $registry == yes ]] && echo true || echo false)"
+        printf '"registryCount":%d,' "$registryCount"
         printf '"manifest":"%s",' "$(jsonEscape "$afiInstallManifestDir/manifest")"
         printf '"manifestPresent":%s,' "$([[ $manifest == yes ]] && echo true || echo false)"
+        printf '"installations":[%s],' "$registryJson"
         printf '"warnings":[%s]' "$warningsJson"
         printf '}\n'
         return 0
@@ -56,6 +77,15 @@ function statusRun {
         "$afiRegistryFile" "$([[ $registry == yes ]] && printf 'present' || printf 'not initialized')"
     printf 'Manifest: %s (%s)\n' \
         "$afiInstallManifestDir/manifest" "$([[ $manifest == yes ]] && printf 'present' || printf 'not present')"
+
+    if ((registryCount > 0)); then
+        printf 'Registered installations: %d\n' "$registryCount"
+        for id in "${registryLines[@]}"; do
+            printf '  - %s\n' "$id"
+        done
+    else
+        printf 'Registered installations: none\n'
+    fi
 
     if ((${#afiSummaryWarnings[@]} > 0)); then
         printf 'Warnings:\n'
