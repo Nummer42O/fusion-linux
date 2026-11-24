@@ -1,0 +1,135 @@
+# Autodesk Fusion Installer — Phased Plan and Status
+
+Status: **all planned phases completed** for the private rework.
+
+The implementation follows the agreed scope:
+
+- Ubuntu 22.04/24.04 only; apt-based systems warn, non-apt systems abort
+- camelCase for script variables and functions, `function name {` syntax
+- modules loaded by one central entrypoint
+- `$PWD` as the default work root
+- XDG state registry plus manifest copies
+- no `wineprefixes.log` or `installs.log`
+- English-only messages
+- no legacy automatic adoption; the legacy removal path is a manual guide
+
+## Completed phases
+
+### Phase 0 — Bootstrap, UI, CLI and platform detection
+
+- [x] Replace the monolithic script with a thin entrypoint and `lib/` modules
+- [x] Add logging, prompts, `runCmd`, `asRoot`, progress helpers and the always-on summary trap
+- [x] Add the command line interface: `install`, `uninstall`, `build`, `status`, `doctor`, `clean`
+- [x] Add global options: work dir, yes, dry-run, verbose, quiet, JSON, color, log file, offline and refresh
+- [x] Detect Ubuntu 22.04/24.04, warn on derivatives, abort on non-apt systems
+- [x] Validate work/install/runtime/state paths and warn on `$HOME` as work root
+- [x] Add `.gitignore` for work artifacts and the native Proton spike
+- [x] Apply camelCase names and `function name {` syntax
+
+Phase commits: `3a9cda4`, `698cf98`
+
+### Phase 1 — State, registry, manifests, journal and steps
+
+- [x] Add the XDG state directory, registry and run journal
+- [x] Add atomic manifest and registry writes
+- [x] Add `flock`-based run locking
+- [x] Add manifest copies in the installation directory and work root
+- [x] Add the step engine with `check` / `run` / `undo` functions and resumable steps
+- [x] Add package-plan display and confirmation groups
+- [x] Add file/package/system/artifact tracking to the summary and full reports
+- [x] Add resume support that reuses an existing install ID when runtime matches
+- [x] Add `status` registry and manifest output, including JSON
+
+Phase commit: `e274b8d`
+
+### Phase 2 — Apt dependency layer and system adapters
+
+- [x] Add separate package prompts for runtime, WineHQ/Wine, build dependencies and optional spacenavd
+- [x] Add Ubuntu 22.04/24.04 core package lists
+- [x] Add WineHQ repository setup using recorded apt drop-ins and a keyring
+- [x] Add `i386` architecture setup
+- [x] Add Wine 11.1+ detection and WineHQ staging installation
+- [x] Add optional `spacenavd` installation and service enablement
+- [x] Add system file, package, repository, service, gsettings and MIME adapters
+- [x] Record undo entries for every system change
+- [x] Add Firefox DEB support behind `--firefox=deb`
+
+Phase commit: `dce2376`
+
+### Phase 3 — Atomic downloads and cache
+
+- [x] Add atomic `.part` downloads with retry and resume support
+- [x] Add optional SHA-256 verification
+- [x] Add cache metadata sidecars with URL, hash, size and timestamp
+- [x] Add cache reuse, `--offline`, `--refresh` and URL-change detection
+- [x] Add standard artifact downloads
+- [x] Add extension downloads for `all` and custom lists
+- [x] Add GPU option downloads (`DXVK.reg`, `NMachineSpecificOptions.xml`)
+
+Phase commit: `7278a85`
+
+### Phase 4 — Build pipelines
+
+- [x] Add Wine build dependency planning and installation
+- [x] Add safe patch application and reverse-detection
+- [x] Add patched Wine source cloning, configuration, compilation and installation
+- [x] Add Proton container build support
+- [x] Add Proton source preparation, patching, configuration and redistribution archive
+- [x] Add build reuse and `--clean` handling
+- [x] Add the gitignored native Proton spike script and placeholder
+- [x] Add build artifact reporting
+
+Phase commit: `2983d2d`
+
+### Phase 5 — Installation pipeline
+
+- [x] Add runtime resolution for system Wine, patched Wine and Proton
+- [x] Add prebuilt runtime download and local build paths
+- [x] Add standalone Proton support without requiring Steam
+- [x] Add optional Steam `compatibilitytools.d` installation
+- [x] Add prefix creation/reuse and Wine/Proton initialisation
+- [x] Add winetricks setup, Windows components, WebView2, DXVK and registry overrides
+- [x] Add Fusion client installation and client logs
+- [x] Add DLL path fixes and `siappdll.dll` patching
+- [x] Add GPU option copying
+- [x] Add selected extension installation
+- [x] Add generated runtime-aware launcher and identity-manager helper
+- [x] Add desktop entries and MIME handler registration
+- [x] Add install resume and final manifest state
+
+Phase commit: `70a74b1`
+
+### Phase 6 — Uninstall, doctor and clean
+
+- [x] Add manifest-driven uninstall
+- [x] Add undo replay in recorded order
+- [x] Add `--all`, `--keep-prefix`, `--purge`, `--remove-packages` and `--remove-system-changes`
+- [x] Add desktop/MIME cleanup
+- [x] Add registry removal and manifest archiving
+- [x] Add `doctor` environment and state checks
+- [x] Extend `status` with manifest state, prefix, step count and undo count
+- [x] Add `clean` scopes for artifacts, cache, logs and all
+- [x] Add dry-run support for uninstall and clean
+
+Phase commit: `ee4d259`
+
+### Phase 7 — Documentation and smoke tests
+
+- [x] Add `README.md` in the required order: Usage, legacy uninstall, future work
+- [x] Document commands, options, paths, state, reports, exit codes and checksum pinning
+- [x] Add a step-by-step legacy uninstall guide, including manual apt-source editing
+- [x] Document legacy changes that cannot be reverted with certainty
+- [x] Remove the obsolete `options.md` and `flowchart.md`
+- [x] Add `tests/smoke.sh` with dry-run install, native Proton placeholder, uninstall, clean and doctor checks
+- [x] Re-run shellcheck and the smoke test
+
+Phase commit: `dbe543d`
+
+## Follow-ups (not part of the completed phases)
+
+- [ ] Run `spike/proton-native/run.sh` and evaluate `native-build.log`
+- [ ] Perform a real end-to-end install on Ubuntu 22.04 and 24.04
+- [ ] Validate the full Wine build dependency list by compiling Wine
+- [ ] Validate prebuilt Wine/Proton archive layouts and extraction paths
+- [ ] Test `--remove-packages` and `--remove-system-changes` on a disposable system
+- [ ] Decide whether checksum pinning gets a dedicated CLI option
