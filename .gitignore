@@ -1,0 +1,17 @@
+# Installer work artifacts (the work root defaults to the current directory)
+/fusion-wine-source/
+/fusion-wine-build/
+/fusion-proton-source/
+/fusion-proton-build/
+/downloads/
+/patches/
+/logs/
+/reports/
+/manifests/
+
+# Manual native Proton build spike (see spike/proton-native/run.sh)
+/spike/
+
+# Local test leftovers
+/tmp/
+*.log
