@@ -1,20 +1,21 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2154
 #
 # State, registry and manifest support. Implemented in Phase 1.
 #
 
-state_init() {
+function stateInit {
     :
 }
 
-state_registry_path() {
-    printf '%s\n' "$AFI_REGISTRY_FILE"
+function stateRegistryPath {
+    printf '%s\n' "$afiRegistryFile"
 }
 
-state_manifest_path() {
-    printf '%s\n' "$AFI_INSTALL_MANIFEST_DIR/manifest"
+function stateManifestPath {
+    printf '%s\n' "$afiInstallManifestDir/manifest"
 }
 
-state_add_note() {
-    summary_add_note "$1"
+function stateAddNote {
+    summaryAddNote "$1"
 }

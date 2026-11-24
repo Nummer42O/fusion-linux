@@ -1,53 +1,54 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2154
 # shellcheck disable=SC2034
 #
 # Command line parsing and path resolution.
 #
 
-COMMAND=""
+commandName=""
 
-OPT_HELP=0
-OPT_VERSION=0
-OPT_YES=0
-OPT_DRY_RUN=0
-OPT_VERBOSE=0
-OPT_QUIET=0
-OPT_JSON=0
-OPT_NO_COLOR=0
-OPT_WORK_DIR=""
-OPT_LOG_FILE=""
-OPT_SET_DEFAULT=0
+optHelp=0
+optVersion=0
+optYes=0
+optDryRun=0
+optVerbose=0
+optQuiet=0
+optJson=0
+optNoColor=0
+optWorkDir=""
+optLogFile=""
+optSetDefault=0
 
-OPT_RUNTIME=""
-OPT_PROTON_VERSION=""
-OPT_RUNTIME_SOURCE="auto"
-OPT_RUNTIME_DIR=""
-OPT_INSTALL_DIR=""
-OPT_EXTENSIONS=""
-OPT_GPU="auto"
-OPT_FIREFOX="keep"
-OPT_STEAM_DIR=""
-OPT_INSTALL_TO_STEAM=0
-OPT_PREFIX_MODE="reuse"
-OPT_WITH_SPACENAVD=0
+optRuntime=""
+optProtonVersion=""
+optRuntimeSource="auto"
+optRuntimeDir=""
+optInstallDir=""
+optExtensions=""
+optGpu="auto"
+optFirefox="keep"
+optSteamDir=""
+optInstallToSteam=0
+optPrefixMode="reuse"
+optWithSpacenavd=0
 
-OPT_ALL=0
-OPT_PURGE=0
-OPT_KEEP_PREFIX=0
-OPT_REMOVE_PACKAGES=0
-OPT_REMOVE_SYSTEM_CHANGES=0
+optAll=0
+optPurge=0
+optKeepPrefix=0
+optRemovePackages=0
+optRemoveSystemChanges=0
 
-OPT_BUILD_TARGET=""
-OPT_BUILD_MODE="auto"
-OPT_JOBS=""
-OPT_BUILD_CLEAN=0
+optBuildTarget=""
+optBuildMode="auto"
+optJobs=""
+optBuildClean=0
 
-OPT_CLEAN_SCOPE=""
+optCleanScope=""
 
-CLI_VALUE=""
-CLI_CONSUMED=0
+cliValue=""
+cliConsumed=0
 
-cli_usage() {
+function cliUsage {
     cat <<'EOF'
 Autodesk Fusion Installer for Linux
 
@@ -111,19 +112,19 @@ clean options:
 EOF
 }
 
-cli_usage_error() {
+function cliUsageError {
     printf 'Error: %s\n\n' "$*" >&2
-    cli_usage >&2
-    exit "$AFI_EXIT_USAGE"
+    cliUsage >&2
+    exit "$afiExitUsage"
 }
 
-cli_take_value() {
+function cliTakeValue {
     local arg="$1"
     local next="${2-}"
 
     if [[ "$arg" == *=* ]]; then
-        CLI_VALUE="${arg#*=}"
-        CLI_CONSUMED=1
+        cliValue="${arg#*=}"
+        cliConsumed=1
         return 0
     fi
 
@@ -131,298 +132,298 @@ cli_take_value() {
         return 1
     fi
 
-    CLI_VALUE="$next"
-    CLI_CONSUMED=2
+    cliValue="$next"
+    cliConsumed=2
     return 0
 }
 
-cli_parse() {
+function cliParse {
     while (($# > 0)); do
         local arg="$1"
 
         case "$arg" in
             -h|--help|help)
-                OPT_HELP=1
+                optHelp=1
                 shift
                 ;;
             --version)
-                OPT_VERSION=1
+                optVersion=1
                 shift
                 ;;
             install|uninstall|build|status|clean)
-                if [[ -n "$COMMAND" ]]; then
-                    cli_usage_error "Only one command may be specified."
+                if [[ -n "$commandName" ]]; then
+                    cliUsageError "Only one command may be specified."
                 fi
-                COMMAND="$arg"
+                commandName="$arg"
                 shift
                 ;;
             --work-dir|--work-dir=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--work-dir requires a value."
-                OPT_WORK_DIR="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--work-dir requires a value."
+                optWorkDir="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --log-file|--log-file=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--log-file requires a value."
-                OPT_LOG_FILE="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--log-file requires a value."
+                optLogFile="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --yes)
-                OPT_YES=1
+                optYes=1
                 shift
                 ;;
             --dry-run)
-                OPT_DRY_RUN=1
+                optDryRun=1
                 shift
                 ;;
             --verbose|-v)
-                OPT_VERBOSE=1
+                optVerbose=1
                 shift
                 ;;
             --quiet|-q)
-                OPT_QUIET=1
+                optQuiet=1
                 shift
                 ;;
             --json)
-                OPT_JSON=1
+                optJson=1
                 shift
                 ;;
             --no-color)
-                OPT_NO_COLOR=1
+                optNoColor=1
                 shift
                 ;;
             --set-default)
-                OPT_SET_DEFAULT=1
+                optSetDefault=1
                 shift
                 ;;
 
             --runtime|--runtime=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--runtime requires a value."
-                OPT_RUNTIME="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--runtime requires a value."
+                optRuntime="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --proton-version|--proton-version=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--proton-version requires a value."
-                OPT_PROTON_VERSION="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--proton-version requires a value."
+                optProtonVersion="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --runtime-source|--runtime-source=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--runtime-source requires a value."
-                OPT_RUNTIME_SOURCE="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--runtime-source requires a value."
+                optRuntimeSource="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --runtime-dir|--runtime-dir=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--runtime-dir requires a value."
-                OPT_RUNTIME_DIR="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--runtime-dir requires a value."
+                optRuntimeDir="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --dir|--dir=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--dir requires a value."
-                OPT_INSTALL_DIR="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--dir requires a value."
+                optInstallDir="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --extensions|--extensions=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--extensions requires a value."
-                OPT_EXTENSIONS="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--extensions requires a value."
+                optExtensions="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --gpu|--gpu=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--gpu requires a value."
-                OPT_GPU="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--gpu requires a value."
+                optGpu="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --firefox|--firefox=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--firefox requires a value."
-                OPT_FIREFOX="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--firefox requires a value."
+                optFirefox="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --steam-dir|--steam-dir=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--steam-dir requires a value."
-                OPT_STEAM_DIR="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--steam-dir requires a value."
+                optSteamDir="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --install-to-steam)
-                OPT_INSTALL_TO_STEAM=1
+                optInstallToSteam=1
                 shift
                 ;;
             --reuse-prefix)
-                OPT_PREFIX_MODE="reuse"
+                optPrefixMode="reuse"
                 shift
                 ;;
             --reinstall-prefix)
-                OPT_PREFIX_MODE="reinstall"
+                optPrefixMode="reinstall"
                 shift
                 ;;
             --with-spacenavd)
-                OPT_WITH_SPACENAVD=1
+                optWithSpacenavd=1
                 shift
                 ;;
             --all)
-                OPT_ALL=1
+                optAll=1
                 shift
                 ;;
             --purge)
-                OPT_PURGE=1
+                optPurge=1
                 shift
                 ;;
             --keep-prefix)
-                OPT_KEEP_PREFIX=1
+                optKeepPrefix=1
                 shift
                 ;;
             --remove-packages)
-                OPT_REMOVE_PACKAGES=1
+                optRemovePackages=1
                 shift
                 ;;
             --remove-system-changes)
-                OPT_REMOVE_SYSTEM_CHANGES=1
+                optRemoveSystemChanges=1
                 shift
                 ;;
             --build-mode|--build-mode=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--build-mode requires a value."
-                OPT_BUILD_MODE="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--build-mode requires a value."
+                optBuildMode="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --jobs|--jobs=*)
-                cli_take_value "$arg" "${2-}" \
-                    || cli_usage_error "--jobs requires a value."
-                OPT_JOBS="$CLI_VALUE"
-                shift "$CLI_CONSUMED"
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--jobs requires a value."
+                optJobs="$cliValue"
+                shift "$cliConsumed"
                 ;;
             --clean)
-                OPT_BUILD_CLEAN=1
+                optBuildClean=1
                 shift
                 ;;
             --artifacts|--cache|--logs)
-                if [[ -n "$OPT_CLEAN_SCOPE" ]]; then
-                    cli_usage_error "Only one clean scope may be specified."
+                if [[ -n "$optCleanScope" ]]; then
+                    cliUsageError "Only one clean scope may be specified."
                 fi
-                OPT_CLEAN_SCOPE="${arg#--}"
+                optCleanScope="${arg#--}"
                 shift
                 ;;
             --)
-                cli_usage_error "Unexpected argument: $arg"
+                cliUsageError "Unexpected argument: $arg"
                 ;;
             wine|proton)
-                if [[ "$COMMAND" == "build" && -z "$OPT_BUILD_TARGET" ]]; then
-                    OPT_BUILD_TARGET="$arg"
+                if [[ "$commandName" == "build" && -z "$optBuildTarget" ]]; then
+                    optBuildTarget="$arg"
                     shift
                 else
-                    cli_usage_error "Unexpected argument: $arg"
+                    cliUsageError "Unexpected argument: $arg"
                 fi
                 ;;
             *)
-                cli_usage_error "Unknown argument: $arg"
+                cliUsageError "Unknown argument: $arg"
                 ;;
         esac
     done
 }
 
-cli_validate() {
-    if (( OPT_HELP || OPT_VERSION )); then
+function cliValidate {
+    if (( optHelp || optVersion )); then
         return 0
     fi
 
-    if [[ -z "$COMMAND" ]]; then
-        cli_usage_error "No command specified. Use --help for usage."
+    if [[ -z "$commandName" ]]; then
+        cliUsageError "No command specified. Use --help for usage."
     fi
 
-    if (( OPT_VERBOSE && OPT_QUIET )); then
-        cli_usage_error "--verbose and --quiet cannot be combined."
+    if (( optVerbose && optQuiet )); then
+        cliUsageError "--verbose and --quiet cannot be combined."
     fi
 
-    case "$COMMAND" in
+    case "$commandName" in
         install)
-            OPT_RUNTIME="${OPT_RUNTIME:-wine}"
-            case "$OPT_RUNTIME" in
+            optRuntime="${optRuntime:-wine}"
+            case "$optRuntime" in
                 wine|wine-fix|proton) ;;
-                *) cli_usage_error "Invalid --runtime value: $OPT_RUNTIME" ;;
+                *) cliUsageError "Invalid --runtime value: $optRuntime" ;;
             esac
 
-            if [[ "$OPT_RUNTIME" == "proton" ]]; then
-                OPT_PROTON_VERSION="${OPT_PROTON_VERSION:-$AFI_DEFAULT_PROTON_VERSION}"
-                if [[ -z "$OPT_PROTON_VERSION" ]]; then
-                    cli_usage_error "--proton-version must not be empty."
+            if [[ "$optRuntime" == "proton" ]]; then
+                optProtonVersion="${optProtonVersion:-$afiDefaultProtonVersion}"
+                if [[ -z "$optProtonVersion" ]]; then
+                    cliUsageError "--proton-version must not be empty."
                 fi
-            elif [[ -n "$OPT_PROTON_VERSION" ]]; then
-                cli_usage_error "--proton-version is only valid with --runtime proton."
+            elif [[ -n "$optProtonVersion" ]]; then
+                cliUsageError "--proton-version is only valid with --runtime proton."
             fi
 
-            case "$OPT_RUNTIME_SOURCE" in
+            case "$optRuntimeSource" in
                 auto|prebuilt|build) ;;
-                *) cli_usage_error "Invalid --runtime-source value: $OPT_RUNTIME_SOURCE" ;;
+                *) cliUsageError "Invalid --runtime-source value: $optRuntimeSource" ;;
             esac
 
-            case "$OPT_GPU" in
+            case "$optGpu" in
                 auto|nvidia|amd|intel) ;;
-                *) cli_usage_error "Invalid --gpu value: $OPT_GPU" ;;
+                *) cliUsageError "Invalid --gpu value: $optGpu" ;;
             esac
 
-            case "$OPT_FIREFOX" in
+            case "$optFirefox" in
                 keep|deb) ;;
-                *) cli_usage_error "Invalid --firefox value: $OPT_FIREFOX" ;;
+                *) cliUsageError "Invalid --firefox value: $optFirefox" ;;
             esac
 
-            if (( OPT_INSTALL_TO_STEAM )) && [[ "$OPT_RUNTIME" != "proton" ]]; then
-                cli_usage_error "--install-to-steam is only valid with --runtime proton."
+            if (( optInstallToSteam )) && [[ "$optRuntime" != "proton" ]]; then
+                cliUsageError "--install-to-steam is only valid with --runtime proton."
             fi
             ;;
         uninstall)
-            if (( OPT_ALL )) && [[ -n "$OPT_INSTALL_DIR" ]]; then
-                cli_usage_error "--dir and --all cannot be combined."
+            if (( optAll )) && [[ -n "$optInstallDir" ]]; then
+                cliUsageError "--dir and --all cannot be combined."
             fi
-            if (( OPT_PURGE && OPT_KEEP_PREFIX )); then
-                cli_usage_error "--purge and --keep-prefix cannot be combined."
+            if (( optPurge && optKeepPrefix )); then
+                cliUsageError "--purge and --keep-prefix cannot be combined."
             fi
             ;;
         build)
-            if [[ "$OPT_BUILD_TARGET" != "wine" && "$OPT_BUILD_TARGET" != "proton" ]]; then
-                cli_usage_error "build requires a target: wine or proton."
+            if [[ "$optBuildTarget" != "wine" && "$optBuildTarget" != "proton" ]]; then
+                cliUsageError "build requires a target: wine or proton."
             fi
-            case "$OPT_BUILD_MODE" in
+            case "$optBuildMode" in
                 auto|native|container) ;;
-                *) cli_usage_error "Invalid --build-mode value: $OPT_BUILD_MODE" ;;
+                *) cliUsageError "Invalid --build-mode value: $optBuildMode" ;;
             esac
             ;;
         status)
             ;;
         clean)
-            OPT_CLEAN_SCOPE="${OPT_CLEAN_SCOPE:-all}"
-            if (( OPT_ALL )); then
-                OPT_CLEAN_SCOPE="all"
+            optCleanScope="${optCleanScope:-all}"
+            if (( optAll )); then
+                optCleanScope="all"
             fi
             ;;
         *)
-            cli_usage_error "Unknown command: $COMMAND"
+            cliUsageError "Unknown command: $commandName"
             ;;
     esac
 
-    if [[ -z "$OPT_JOBS" ]]; then
-        OPT_JOBS="$(nproc 2>/dev/null || printf '1')"
+    if [[ -z "$optJobs" ]]; then
+        optJobs="$(nproc 2>/dev/null || printf '1')"
     fi
-    if [[ ! "$OPT_JOBS" =~ ^[1-9][0-9]*$ ]]; then
-        cli_usage_error "--jobs must be a positive integer."
+    if [[ ! "$optJobs" =~ ^[1-9][0-9]*$ ]]; then
+        cliUsageError "--jobs must be a positive integer."
     fi
 }
 
-resolve_path() {
+function resolvePath {
     local path="$1"
-    local tilde_prefix
-    tilde_prefix='~'
-    tilde_prefix+='/'
+    local tildePrefix
+    tildePrefix='~'
+    tildePrefix+='/'
 
-    if [[ "$path" == "$tilde_prefix"* ]]; then
-        path="$HOME/${path#"$tilde_prefix"}"
+    if [[ "$path" == "$tildePrefix"* ]]; then
+        path="$HOME/${path#"$tildePrefix"}"
     fi
 
     if [[ -z "$path" ]]; then
@@ -437,34 +438,34 @@ resolve_path() {
     fi
 }
 
-cli_resolve_paths() {
-    AFI_WORK_DIR="$(resolve_path "${OPT_WORK_DIR:-$PWD}")"
-    AFI_INSTALL_DIR="$(resolve_path "${OPT_INSTALL_DIR:-$AFI_DEFAULT_INSTALL_DIR}")"
-    AFI_RUNTIME_DIR="$(resolve_path "${OPT_RUNTIME_DIR:-$AFI_INSTALL_DIR/runtime}")"
-    AFI_STATE_HOME="$(resolve_path "${XDG_STATE_HOME:-$HOME/.local/state}/autodesk-fusion")"
-    AFI_REGISTRY_FILE="$AFI_STATE_HOME/registry"
+function cliResolvePaths {
+    afiWorkDir="$(resolvePath "${optWorkDir:-$PWD}")"
+    afiInstallDir="$(resolvePath "${optInstallDir:-$afiDefaultInstallDir}")"
+    afiRuntimeDir="$(resolvePath "${optRuntimeDir:-$afiInstallDir/runtime}")"
+    afiStateHome="$(resolvePath "${XDG_STATE_HOME:-$HOME/.local/state}/autodesk-fusion")"
+    afiRegistryFile="$afiStateHome/registry"
 
-    AFI_REPORT_DIR="$AFI_WORK_DIR/reports"
-    AFI_MANIFEST_DIR="$AFI_WORK_DIR/manifests"
-    AFI_INSTALL_MANIFEST_DIR="$AFI_INSTALL_DIR/.installer"
-    AFI_LOG_DIR="$AFI_WORK_DIR/logs"
-    AFI_DOWNLOAD_DIR="$AFI_WORK_DIR/downloads"
-    AFI_PATCH_DIR="$AFI_WORK_DIR/patches"
+    afiReportDir="$afiWorkDir/reports"
+    afiManifestDir="$afiWorkDir/manifests"
+    afiInstallManifestDir="$afiInstallDir/.installer"
+    afiLogDir="$afiWorkDir/logs"
+    afiDownloadDir="$afiWorkDir/downloads"
+    afiPatchDir="$afiWorkDir/patches"
 
-    AFI_WINE_SOURCE_DIR="$AFI_WORK_DIR/$AFI_WINE_SOURCE_NAME"
-    AFI_WINE_BUILD_DIR="$AFI_WORK_DIR/$AFI_WINE_BUILD_NAME"
-    AFI_PROTON_SOURCE_DIR="$AFI_WORK_DIR/$AFI_PROTON_SOURCE_NAME"
-    AFI_PROTON_BUILD_DIR="$AFI_WORK_DIR/$AFI_PROTON_BUILD_NAME"
+    afiWineSourceDir="$afiWorkDir/$afiWineSourceName"
+    afiWineBuildDir="$afiWorkDir/$afiWineBuildName"
+    afiProtonSourceDir="$afiWorkDir/$afiProtonSourceName"
+    afiProtonBuildDir="$afiWorkDir/$afiProtonBuildName"
 
-    if [[ -n "$OPT_LOG_FILE" ]]; then
-        AFI_LOG_FILE="$(resolve_path "$OPT_LOG_FILE")"
+    if [[ -n "$optLogFile" ]]; then
+        afiLogFile="$(resolvePath "$optLogFile")"
     else
-        AFI_LOG_FILE=""
+        afiLogFile=""
     fi
 
-    if [[ -n "$OPT_STEAM_DIR" ]]; then
-        AFI_STEAM_DIR="$(resolve_path "$OPT_STEAM_DIR")"
+    if [[ -n "$optSteamDir" ]]; then
+        afiSteamDir="$(resolvePath "$optSteamDir")"
     else
-        AFI_STEAM_DIR=""
+        afiSteamDir=""
     fi
 }

@@ -8,10 +8,10 @@ set -Eeuo pipefail
 
 : "${HOME:?HOME is not set}"
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-MODULE_DIR="$SCRIPT_DIR/lib"
+scriptDir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+moduleDir="$scriptDir/lib"
 
-MODULES=(
+modules=(
     00_meta.sh
     10_ui.sh
     20_cli.sh
@@ -27,14 +27,14 @@ MODULES=(
     99_main.sh
 )
 
-for module in "${MODULES[@]}"; do
-    if [[ ! -r "$MODULE_DIR/$module" ]]; then
-        printf 'Error: missing installer module: %s\n' "$MODULE_DIR/$module" >&2
+for module in "${modules[@]}"; do
+    if [[ ! -r "$moduleDir/$module" ]]; then
+        printf 'Error: missing installer module: %s\n' "$moduleDir/$module" >&2
         exit 1
     fi
     # shellcheck source=/dev/null
-    source "$MODULE_DIR/$module"
+    source "$moduleDir/$module"
 done
 
-trap 'summary_on_exit $?' EXIT
+trap 'summaryOnExit $?' EXIT
 main "$@"

@@ -1,57 +1,58 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2154
 # shellcheck disable=SC2034
 #
 # Main dispatch.
 #
 
-main() {
-    cli_parse "$@"
+function main {
+    cliParse "$@"
 
-    if ((OPT_HELP == 1)); then
-        cli_usage
+    if ((optHelp == 1)); then
+        cliUsage
         return 0
     fi
 
-    if ((OPT_VERSION == 1)); then
-        printf '%s %s\n' "$AFI_NAME" "$AFI_VERSION"
+    if ((optVersion == 1)); then
+        printf '%s %s\n' "$afiName" "$afiVersion"
         return 0
     fi
 
-    cli_validate
-    cli_resolve_paths
+    cliValidate
+    cliResolvePaths
 
-    if ((OPT_JSON == 1)); then
-        OPT_QUIET=1
+    if ((optJson == 1)); then
+        optQuiet=1
     fi
 
-    ui_init
-    summary_start "$COMMAND"
+    uiInit
+    summaryStart "$commandName"
 
-    platform_detect
-    platform_print_banner
+    platformDetect
+    platformPrintBanner
 
-    if [[ "$COMMAND" != "status" ]]; then
-        platform_validate_workdir
+    if [[ "$commandName" != "status" ]]; then
+        platformValidateWorkdir
     fi
 
-    case "$COMMAND" in
+    case "$commandName" in
         install)
-            install_run
+            installRun
             ;;
         uninstall)
-            uninstall_run
+            uninstallRun
             ;;
         build)
-            build_run
+            buildRun
             ;;
         status)
-            status_run
+            statusRun
             ;;
         clean)
-            clean_run
+            cleanRun
             ;;
         *)
-            cli_usage_error "Unknown command: $COMMAND"
+            cliUsageError "Unknown command: $commandName"
             ;;
     esac
 }

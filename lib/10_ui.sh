@@ -1,51 +1,52 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2154
 # shellcheck disable=SC2034
 #
 # UI, logging, prompts, progress and the always-on summary.
 #
 
-AFI_USE_COLOR=0
-AFI_C_RESET=""
-AFI_C_RED=""
-AFI_C_YELLOW=""
-AFI_C_GREEN=""
-AFI_C_BLUE=""
+afiUseColor=0
+afiColorReset=""
+afiColorRed=""
+afiColorYellow=""
+afiColorGreen=""
+afiColorBlue=""
 
-AFI_SUMMARY_ARMED=0
-AFI_SUMMARY_PRINTED=0
-AFI_SUMMARY_START=0
-AFI_SUMMARY_TIMESTAMP=""
-AFI_SUMMARY_COMMAND=""
-AFI_SUMMARY_RESULT=""
-AFI_SUMMARY_FAILURE=""
-AFI_SUMMARY_EXIT_CODE=""
-AFI_SUMMARY_STEPS=()
-AFI_SUMMARY_WARNINGS=()
-AFI_SUMMARY_NOTES=()
+afiSummaryArmed=0
+afiSummaryPrinted=0
+afiSummaryStart=0
+afiSummaryTimestamp=""
+afiSummaryCommand=""
+afiSummaryResult=""
+afiSummaryFailure=""
+afiSummaryExitCode=""
+afiSummarySteps=()
+afiSummaryWarnings=()
+afiSummaryNotes=()
 
-AFI_STEP_INDEX=0
-AFI_STEP_TOTAL=0
-AFI_STEP_CURRENT_NAME=""
-AFI_STEP_CURRENT_START=0
+afiStepIndex=0
+afiStepTotal=0
+afiStepCurrentName=""
+afiStepCurrentStart=0
 
-ui_init() {
-    if [[ -t 1 && -z "${NO_COLOR:-}" && ${OPT_NO_COLOR:-0} -eq 0 ]]; then
-        AFI_USE_COLOR=1
-        AFI_C_RED=$'\033[0;31m'
-        AFI_C_YELLOW=$'\033[0;33m'
-        AFI_C_GREEN=$'\033[0;32m'
-        AFI_C_BLUE=$'\033[0;36m'
-        AFI_C_RESET=$'\033[0m'
+function uiInit {
+    if [[ -t 1 && -z "${NO_COLOR:-}" && ${optNoColor:-0} -eq 0 ]]; then
+        afiUseColor=1
+        afiColorRed=$'\033[0;31m'
+        afiColorYellow=$'\033[0;33m'
+        afiColorGreen=$'\033[0;32m'
+        afiColorBlue=$'\033[0;36m'
+        afiColorReset=$'\033[0m'
     fi
 
-    if [[ -n "${AFI_LOG_FILE:-}" ]]; then
-        if ! mkdir -p -- "$(dirname -- "$AFI_LOG_FILE")" 2>/dev/null; then
-            AFI_LOG_FILE=""
+    if [[ -n "${afiLogFile:-}" ]]; then
+        if ! mkdir -p -- "$(dirname -- "$afiLogFile")" 2>/dev/null; then
+            afiLogFile=""
         fi
     fi
 }
 
-log_line() {
+function logLine {
     local level="$1"
     shift
     local message="$*"
@@ -56,24 +57,24 @@ log_line() {
 
     case "$level" in
         DEBUG)
-            [[ ${OPT_VERBOSE:-0} -eq 1 ]] || return 0
-            color="$AFI_C_BLUE"
+            [[ ${optVerbose:-0} -eq 1 ]] || return 0
+            color="$afiColorBlue"
             ;;
         INFO)
-            [[ ${OPT_QUIET:-0} -eq 1 ]] && return 0
+            [[ ${optQuiet:-0} -eq 1 ]] && return 0
             ;;
         SUCCESS)
-            [[ ${OPT_QUIET:-0} -eq 1 ]] && return 0
-            color="$AFI_C_GREEN"
+            [[ ${optQuiet:-0} -eq 1 ]] && return 0
+            color="$afiColorGreen"
             label="OK"
             ;;
         WARN)
-            color="$AFI_C_YELLOW"
+            color="$afiColorYellow"
             label="WARN"
             fd=2
             ;;
         ERROR)
-            color="$AFI_C_RED"
+            color="$afiColorRed"
             label="ERROR"
             fd=2
             ;;
@@ -81,71 +82,71 @@ log_line() {
 
     timestamp="$(date +%H:%M:%S)"
 
-    if [[ -n "${AFI_LOG_FILE:-}" ]]; then
+    if [[ -n "${afiLogFile:-}" ]]; then
         printf '%s [%s] %s\n' "$timestamp" "$label" "$message" \
-            >>"$AFI_LOG_FILE" 2>/dev/null || true
+            >>"$afiLogFile" 2>/dev/null || true
     fi
 
     if [[ "$fd" -eq 2 ]]; then
         printf '%s%s [%s] %s%s\n' \
-            "$color" "$timestamp" "$label" "$message" "$AFI_C_RESET" >&2
+            "$color" "$timestamp" "$label" "$message" "$afiColorReset" >&2
     else
         printf '%s%s [%s] %s%s\n' \
-            "$color" "$timestamp" "$label" "$message" "$AFI_C_RESET"
+            "$color" "$timestamp" "$label" "$message" "$afiColorReset"
     fi
 }
 
-log_debug() { log_line DEBUG "$@"; }
-log_info() { log_line INFO "$@"; }
-log_success() { log_line SUCCESS "$@"; }
-log_warn() { log_line WARN "$@"; }
-log_error() { log_line ERROR "$@"; }
+function logDebug { logLine DEBUG "$@"; }
+function logInfo { logLine INFO "$@"; }
+function logSuccess { logLine SUCCESS "$@"; }
+function logWarn { logLine WARN "$@"; }
+function logError { logLine ERROR "$@"; }
 
-summary_add_warning() {
+function summaryAddWarning {
     local warning="$1"
     local existing
 
-    for existing in "${AFI_SUMMARY_WARNINGS[@]-}"; do
+    for existing in "${afiSummaryWarnings[@]-}"; do
         [[ "$existing" == "$warning" ]] && return 0
     done
-    AFI_SUMMARY_WARNINGS+=("$warning")
+    afiSummaryWarnings+=("$warning")
 }
 
-summary_add_note() {
+function summaryAddNote {
     local note="$1"
     local existing
 
-    for existing in "${AFI_SUMMARY_NOTES[@]-}"; do
+    for existing in "${afiSummaryNotes[@]-}"; do
         [[ "$existing" == "$note" ]] && return 0
     done
-    AFI_SUMMARY_NOTES+=("$note")
+    afiSummaryNotes+=("$note")
 }
 
-die() {
+function die {
     local message="$1"
-    local code="${2:-$AFI_EXIT_ERROR}"
+    local code="${2:-$afiExitError}"
     local hint="${3-}"
 
-    log_error "$message"
+    logError "$message"
     if [[ -n "$hint" ]]; then
-        log_error "Hint: $hint"
+        logError "Hint: $hint"
     fi
 
-    AFI_SUMMARY_RESULT="failed"
-    AFI_SUMMARY_FAILURE="$message"
+    afiSummaryResult="failed"
+    afiSummaryFailure="$message"
     exit "$code"
 }
 
-not_implemented() {
+function notImplemented {
     local feature="$1"
     local phase="$2"
 
     die "$feature is not implemented yet ($phase)." \
-        "$AFI_EXIT_NOT_IMPLEMENTED" \
+        "$afiExitNotImplemented" \
         "Continue with the phased implementation."
 }
 
-json_escape() {
+function jsonEscape {
     local value="$1"
 
     value="${value//\\/\\\\}"
@@ -156,20 +157,20 @@ json_escape() {
     printf '%s' "$value"
 }
 
-ask_yes_no() {
+function askYesNo {
     local prompt="$1"
     local default="${2:-no}"
     local answer=""
     local suffix="[y/N]"
 
-    if (( OPT_YES )); then
-        log_debug "Auto-confirmed: $prompt"
+    if (( optYes )); then
+        logDebug "Auto-confirmed: $prompt"
         return 0
     fi
 
     if [[ ! -t 0 ]]; then
         die "A confirmation is required but stdin is not a terminal: $prompt" \
-            "$AFI_EXIT_USAGE" \
+            "$afiExitUsage" \
             "Use --yes for non-interactive runs."
     fi
 
@@ -180,7 +181,7 @@ ask_yes_no() {
     [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]
 }
 
-ask_menu() {
+function askMenu {
     local prompt="$1"
     local default="$2"
     shift 2
@@ -188,7 +189,7 @@ ask_menu() {
     local index
     local answer=""
 
-    if (( OPT_YES )); then
+    if (( optYes )); then
         printf '%s' "$default"
         return 0
     fi
@@ -199,7 +200,7 @@ ask_menu() {
 
     if [[ ! -t 0 ]]; then
         die "A selection is required but stdin is not a terminal: $prompt" \
-            "$AFI_EXIT_USAGE" \
+            "$afiExitUsage" \
             "Use --yes and the corresponding command line option."
     fi
 
@@ -208,103 +209,103 @@ ask_menu() {
 
     if [[ ! "$answer" =~ ^[0-9]+$ ]] \
         || (( answer < 1 || answer > ${#options[@]} )); then
-        log_error "Invalid selection."
+        logError "Invalid selection."
         return 1
     fi
 
     printf '%s' "${options[$((answer - 1))]}"
 }
 
-summary_start() {
-    AFI_SUMMARY_COMMAND="$1"
-    AFI_SUMMARY_TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
-    AFI_SUMMARY_START="$(date +%s)"
-    AFI_SUMMARY_RESULT=""
-    AFI_SUMMARY_FAILURE=""
-    AFI_SUMMARY_EXIT_CODE=""
-    AFI_SUMMARY_STEPS=()
-    AFI_SUMMARY_WARNINGS=()
-    AFI_SUMMARY_NOTES=()
-    AFI_SUMMARY_PRINTED=0
+function summaryStart {
+    afiSummaryCommand="$1"
+    afiSummaryTimestamp="$(date +%Y%m%d-%H%M%S)"
+    afiSummaryStart="$(date +%s)"
+    afiSummaryResult=""
+    afiSummaryFailure=""
+    afiSummaryExitCode=""
+    afiSummarySteps=()
+    afiSummaryWarnings=()
+    afiSummaryNotes=()
+    afiSummaryPrinted=0
 
-    case "$AFI_SUMMARY_COMMAND" in
+    case "$afiSummaryCommand" in
         install|uninstall|build|clean)
-            AFI_SUMMARY_ARMED=1
+            afiSummaryArmed=1
             ;;
         *)
-            AFI_SUMMARY_ARMED=0
+            afiSummaryArmed=0
             ;;
     esac
 
-    if [[ -n "${AFI_REPORT_DIR:-}" ]]; then
-        AFI_REPORT_FILE="$AFI_REPORT_DIR/${AFI_SUMMARY_TIMESTAMP}-${AFI_SUMMARY_COMMAND}.txt"
+    if [[ -n "${afiReportDir:-}" ]]; then
+        afiReportFile="$afiReportDir/${afiSummaryTimestamp}-${afiSummaryCommand}.txt"
     else
-        AFI_REPORT_FILE=""
+        afiReportFile=""
     fi
 }
 
-summary_elapsed() {
+function summaryElapsed {
     local now
     now="$(date +%s)"
-    printf '%s' "$((now - AFI_SUMMARY_START))"
+    printf '%s' "$((now - afiSummaryStart))"
 }
 
-summary_render_text() {
-    local result="${AFI_SUMMARY_RESULT:-unknown}"
-    local exit_code="${AFI_SUMMARY_EXIT_CODE:-?}"
-    local platform="${PLATFORM_NAME:-unknown}"
-    local support="${PLATFORM_SUPPORT_LABEL:-unknown}"
+function summaryRenderText {
+    local result="${afiSummaryResult:-unknown}"
+    local exitCode="${afiSummaryExitCode:-?}"
+    local platform="${platformName:-unknown}"
+    local support="${platformSupportLabel:-unknown}"
     local step
     local warning
     local note
 
-    printf '%s %s\n' "$AFI_NAME" "$AFI_VERSION"
+    printf '%s %s\n' "$afiName" "$afiVersion"
     printf -- '----------------------------------------\n'
-    printf 'Command: %s\n' "${AFI_SUMMARY_COMMAND:-none}"
+    printf 'Command: %s\n' "${afiSummaryCommand:-none}"
     printf 'Result: %s\n' "$result"
-    printf 'Exit code: %s\n' "$exit_code"
-    printf 'Elapsed: %ss\n' "$(summary_elapsed)"
+    printf 'Exit code: %s\n' "$exitCode"
+    printf 'Elapsed: %ss\n' "$(summaryElapsed)"
     printf 'Platform: %s\n' "$platform"
     printf 'Support: %s\n' "$support"
-    printf 'Work dir: %s\n' "${AFI_WORK_DIR:-unset}"
-    printf 'Install dir: %s\n' "${AFI_INSTALL_DIR:-unset}"
-    printf 'Runtime dir: %s\n' "${AFI_RUNTIME_DIR:-unset}"
-    printf 'State dir: %s\n' "${AFI_STATE_HOME:-unset}"
+    printf 'Work dir: %s\n' "${afiWorkDir:-unset}"
+    printf 'Install dir: %s\n' "${afiInstallDir:-unset}"
+    printf 'Runtime dir: %s\n' "${afiRuntimeDir:-unset}"
+    printf 'State dir: %s\n' "${afiStateHome:-unset}"
 
-    if [[ "$AFI_SUMMARY_COMMAND" == "install" ]]; then
-        printf 'Runtime: %s\n' "${OPT_RUNTIME:-unknown}"
-        if [[ "${OPT_RUNTIME:-}" == "proton" ]]; then
-            printf 'Proton build: %s\n' "${OPT_PROTON_VERSION:-unknown}"
+    if [[ "$afiSummaryCommand" == "install" ]]; then
+        printf 'Runtime: %s\n' "${optRuntime:-unknown}"
+        if [[ "${optRuntime:-}" == "proton" ]]; then
+            printf 'Proton build: %s\n' "${optProtonVersion:-unknown}"
         fi
-    elif [[ "$AFI_SUMMARY_COMMAND" == "build" ]]; then
-        printf 'Build target: %s\n' "${OPT_BUILD_TARGET:-unknown}"
+    elif [[ "$afiSummaryCommand" == "build" ]]; then
+        printf 'Build target: %s\n' "${optBuildTarget:-unknown}"
     fi
 
-    if [[ -n "$AFI_SUMMARY_FAILURE" ]]; then
-        printf 'Failure: %s\n' "$AFI_SUMMARY_FAILURE"
+    if [[ -n "$afiSummaryFailure" ]]; then
+        printf 'Failure: %s\n' "$afiSummaryFailure"
     fi
 
-    if ((${#AFI_SUMMARY_STEPS[@]} > 0)); then
+    if ((${#afiSummarySteps[@]} > 0)); then
         printf 'Steps:\n'
-        for step in "${AFI_SUMMARY_STEPS[@]}"; do
+        for step in "${afiSummarySteps[@]}"; do
             printf '  - %s\n' "$step"
         done
     else
         printf 'Steps: none\n'
     fi
 
-    if ((${#AFI_SUMMARY_WARNINGS[@]} > 0)); then
+    if ((${#afiSummaryWarnings[@]} > 0)); then
         printf 'Warnings:\n'
-        for warning in "${AFI_SUMMARY_WARNINGS[@]}"; do
+        for warning in "${afiSummaryWarnings[@]}"; do
             printf '  - %s\n' "$warning"
         done
     else
         printf 'Warnings: none\n'
     fi
 
-    if ((${#AFI_SUMMARY_NOTES[@]} > 0)); then
+    if ((${#afiSummaryNotes[@]} > 0)); then
         printf 'Notes:\n'
-        for note in "${AFI_SUMMARY_NOTES[@]}"; do
+        for note in "${afiSummaryNotes[@]}"; do
             printf '  - %s\n' "$note"
         done
     fi
@@ -312,122 +313,122 @@ summary_render_text() {
     printf 'Files changed: none recorded\n'
     printf 'Packages changed: none recorded\n'
 
-    if [[ ${OPT_DRY_RUN:-0} -eq 1 ]]; then
+    if [[ ${optDryRun:-0} -eq 1 ]]; then
         printf 'Mode: dry-run\n'
     fi
 }
 
-summary_write_report() {
+function summaryWriteReport {
     local content="$1"
 
-    [[ -n "${AFI_REPORT_FILE:-}" ]] || return 0
-    (( OPT_DRY_RUN )) && return 0
+    [[ -n "${afiReportFile:-}" ]] || return 0
+    (( optDryRun )) && return 0
 
-    if ! mkdir -p -- "$AFI_REPORT_DIR" 2>/dev/null; then
-        AFI_REPORT_FILE=""
+    if ! mkdir -p -- "$afiReportDir" 2>/dev/null; then
+        afiReportFile=""
         return 0
     fi
 
-    if ! printf '%s\n' "$content" >"$AFI_REPORT_FILE" 2>/dev/null; then
-        AFI_REPORT_FILE=""
+    if ! printf '%s\n' "$content" >"$afiReportFile" 2>/dev/null; then
+        afiReportFile=""
     fi
 }
 
-summary_on_exit() {
+function summaryOnExit {
     local status="$1"
 
     trap - EXIT
     set +e
 
-    if ((AFI_SUMMARY_PRINTED == 1)) || ((AFI_SUMMARY_ARMED == 0)); then
+    if ((afiSummaryPrinted == 1)) || ((afiSummaryArmed == 0)); then
         return 0
     fi
-    AFI_SUMMARY_PRINTED=1
-    AFI_SUMMARY_EXIT_CODE="$status"
+    afiSummaryPrinted=1
+    afiSummaryExitCode="$status"
 
     if ((status == 130 || status == 143)); then
-        AFI_SUMMARY_RESULT="interrupted"
-    elif [[ -z "$AFI_SUMMARY_RESULT" ]]; then
+        afiSummaryResult="interrupted"
+    elif [[ -z "$afiSummaryResult" ]]; then
         if ((status == 0)); then
-            AFI_SUMMARY_RESULT="success"
+            afiSummaryResult="success"
         else
-            AFI_SUMMARY_RESULT="failed"
+            afiSummaryResult="failed"
         fi
     fi
 
-    if [[ "$AFI_SUMMARY_RESULT" == "failed" && -z "$AFI_SUMMARY_FAILURE" ]]; then
-        AFI_SUMMARY_FAILURE="Command failed with exit code $status"
+    if [[ "$afiSummaryResult" == "failed" && -z "$afiSummaryFailure" ]]; then
+        afiSummaryFailure="Command failed with exit code $status"
     fi
 
-    if ((OPT_DRY_RUN == 1)) && ((status == 0)) \
-        && [[ "$AFI_SUMMARY_RESULT" == "success" ]]; then
-        AFI_SUMMARY_RESULT="dry-run"
+    if ((optDryRun == 1)) && ((status == 0)) \
+        && [[ "$afiSummaryResult" == "success" ]]; then
+        afiSummaryResult="dry-run"
     fi
 
     printf '\n'
     local content
-    content="$(summary_render_text)"
+    content="$(summaryRenderText)"
     printf '%s\n' "$content"
-    summary_write_report "$content"
+    summaryWriteReport "$content"
 
-    if ((OPT_DRY_RUN == 1)); then
+    if ((optDryRun == 1)); then
         printf 'Report: not written (dry-run)\n'
-    elif [[ -n "${AFI_REPORT_FILE:-}" ]]; then
-        printf 'Report: %s\n' "$AFI_REPORT_FILE"
+    elif [[ -n "${afiReportFile:-}" ]]; then
+        printf 'Report: %s\n' "$afiReportFile"
     fi
 
     return 0
 }
 
-step_begin() {
-    AFI_STEP_TOTAL="$1"
-    AFI_STEP_CURRENT_NAME="$2"
-    AFI_STEP_INDEX=$((AFI_STEP_INDEX + 1))
-    AFI_STEP_CURRENT_START="$(date +%s)"
-    log_info "[$AFI_STEP_INDEX/$AFI_STEP_TOTAL] $AFI_STEP_CURRENT_NAME ..."
+function stepBegin {
+    afiStepTotal="$1"
+    afiStepCurrentName="$2"
+    afiStepIndex=$((afiStepIndex + 1))
+    afiStepCurrentStart="$(date +%s)"
+    logInfo "[$afiStepIndex/$afiStepTotal] $afiStepCurrentName ..."
 }
 
-step_end() {
+function stepEnd {
     local status="${1:-ok}"
     local duration=0
 
-    if [[ -n "${AFI_STEP_CURRENT_START:-}" ]]; then
-        duration=$(( $(date +%s) - AFI_STEP_CURRENT_START ))
+    if [[ -n "${afiStepCurrentStart:-}" ]]; then
+        duration=$(( $(date +%s) - afiStepCurrentStart ))
     fi
 
-    AFI_SUMMARY_STEPS+=("${AFI_STEP_CURRENT_NAME}|${status}|${duration}s")
+    afiSummarySteps+=("${afiStepCurrentName}|${status}|${duration}s")
 
     case "$status" in
-        ok) log_success "$AFI_STEP_CURRENT_NAME (${duration}s)" ;;
-        skip) log_info "$AFI_STEP_CURRENT_NAME skipped (${duration}s)" ;;
-        fail) log_error "$AFI_STEP_CURRENT_NAME failed (${duration}s)" ;;
+        ok) logSuccess "$afiStepCurrentName (${duration}s)" ;;
+        skip) logInfo "$afiStepCurrentName skipped (${duration}s)" ;;
+        fail) logError "$afiStepCurrentName failed (${duration}s)" ;;
     esac
 }
 
-run_cmd() {
+function runCmd {
     local description="$1"
     shift
     [[ "${1:-}" == "--" ]] && shift
 
-    if ((OPT_DRY_RUN == 1)); then
-        log_info "[dry-run] $description"
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] $description"
         return 0
     fi
 
-    log_debug "Executing: $*"
+    logDebug "Executing: $*"
     if "$@"; then
         return 0
     else
         local rc=$?
-        die "$description failed (exit $rc)." "$AFI_EXIT_ERROR" \
+        die "$description failed (exit $rc)." "$afiExitError" \
             "See the command output above."
     fi
 }
 
-as_root() {
+function asRoot {
     if ((EUID == 0)); then
-        if ((OPT_DRY_RUN == 1)); then
-            log_info "[dry-run] root: $*"
+        if ((optDryRun == 1)); then
+            logInfo "[dry-run] root: $*"
             return 0
         fi
         "$@"
@@ -436,23 +437,23 @@ as_root() {
 
     if ! command -v sudo >/dev/null 2>&1; then
         die "Root privileges are required but sudo is not available." \
-            "$AFI_EXIT_ERROR" \
+            "$afiExitError" \
             "Install sudo or run the command as root."
     fi
 
-    if ((OPT_DRY_RUN == 1)); then
-        log_info "[dry-run] sudo $*"
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] sudo $*"
         return 0
     fi
 
     sudo "$@"
 }
 
-ensure_dir() {
+function ensureDir {
     local dir="$1"
 
-    if ((OPT_DRY_RUN == 1)); then
-        log_debug "[dry-run] mkdir -p $dir"
+    if ((optDryRun == 1)); then
+        logDebug "[dry-run] mkdir -p $dir"
         return 0
     fi
 
