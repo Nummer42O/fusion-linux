@@ -31,6 +31,70 @@ afiCorePackages=(
 )
 afiSpacenavdPackages=(spacenavd libspnav0)
 afiWinePackages=(winehq-staging)
+afiWineBuildPackages=(
+    build-essential
+    bison
+    ccache
+    flex
+    g++-mingw-w64-i686
+    g++-mingw-w64-x86-64
+    g++-multilib
+    gcc-mingw-w64-i686
+    gcc-mingw-w64-x86-64
+    gcc-multilib
+    gettext
+    git
+    libasound2-dev
+    libcapi20-dev
+    libcups2-dev
+    libdbus-1-dev
+    libfontconfig1-dev
+    libfreetype6-dev
+    libgl1-mesa-dev
+    libglu1-mesa-dev
+    libgnutls28-dev
+    libgphoto2-dev
+    libgsm1-dev
+    libice-dev
+    libjpeg-dev
+    libkrb5-dev
+    liblcms2-dev
+    libldap2-dev
+    libmpg123-dev
+    libncurses-dev
+    libopenal-dev
+    libosmesa6-dev
+    libpcap-dev
+    libpng-dev
+    libpulse-dev
+    libsane-dev
+    libsdl2-dev
+    libsm-dev
+    libtiff-dev
+    libudev-dev
+    libunwind-dev
+    libusb-1.0-0-dev
+    libv4l-dev
+    libvulkan-dev
+    libwayland-dev
+    libx11-dev
+    libxcomposite-dev
+    libxcursor-dev
+    libxext-dev
+    libxfixes-dev
+    libxft-dev
+    libxi-dev
+    libxinerama-dev
+    libxkbcommon-dev
+    libxml2-dev
+    libxrandr-dev
+    libxrender-dev
+    libxslt1-dev
+    libxt-dev
+    libxxf86vm-dev
+    pkg-config
+    wayland-protocols
+)
 
 function packagePlanReset {
     afiPackagePlanGroups=()
@@ -508,13 +572,48 @@ function depsRunInstall {
     fi
 }
 
+function depsPlanWineBuild {
+    local package
+
+    for package in "${afiWineBuildPackages[@]}"; do
+        packagePlanAdd "build-wine" "$package" "Wine build dependency"
+    done
+}
+
+function depsRunBuild {
+    case "$optBuildTarget" in
+        wine)
+            packagePlanReset
+            depsPlanWineBuild
+            if ! packagePlanConfirm "build-wine" \
+                "Install the Wine build dependencies?"; then
+                die "The Wine build dependencies were declined." "$afiExitError"
+            fi
+            systemAptInstall "build-wine" "${afiWineBuildPackages[@]}"
+            ;;
+        proton)
+            if [[ "$optBuildMode" == "container" ]]; then
+                if ! command -v docker >/dev/null 2>&1 \
+                    && ! command -v podman >/dev/null 2>&1; then
+                    die "Docker or Podman is required for the Proton container build." \
+                        "$afiExitError" \
+                        "Install Docker/Podman or use --build-mode=native."
+                fi
+            fi
+            ;;
+        *)
+            die "No build target selected." "$afiExitUsage"
+            ;;
+    esac
+}
+
 function depsRun {
     case "$commandName" in
         install)
             depsRunInstall
             ;;
         build)
-            notImplemented "Build dependency resolution" "Phase 4"
+            depsRunBuild
             ;;
         *)
             return 0

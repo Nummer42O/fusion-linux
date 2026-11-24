@@ -17,6 +17,7 @@ readonly afiExitNotImplemented=70
 
 readonly afiDefaultInstallDir="$HOME/.autodesk_fusion"
 readonly afiDefaultProtonVersion="GE-Proton11-Fusion"
+readonly afiDefaultWineVersion="11.1"
 readonly afiSupportedUbuntuVersions=("22.04" "24.04")
 
 # Work-root artifact names.
@@ -26,6 +27,7 @@ readonly afiProtonSourceName="fusion-proton-source"
 readonly afiProtonBuildName="fusion-proton-build"
 
 # Paths are resolved by cliResolvePaths after argument parsing.
+afiInstallerDir="${scriptDir:-$PWD}"
 afiWorkDir=""
 afiInstallDir=""
 afiRuntimeDir=""
