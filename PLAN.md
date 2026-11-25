@@ -142,8 +142,30 @@ Phase commit: `dbe543d`
   - The spike now falls back to a generated `ttx` wrapper that calls
     `python3 -m fontTools.ttx`, so only a missing `fontTools` module counts as
     an error.
+- [x] Rerun the spike with the font tools installed and classify the failures
+  - 2026-11-25 second rerun reached the real build stages and failed in three
+    independent places: `.dav1d-i386-configure` (missing `i686-linux-gnu-gcc`),
+    the wine-mono `configure` ("C compiler cannot create executables", missing
+    `i686-w64-mingw32-g++`/`x86_64-w64-mingw32-g++`) and the Source Han font
+    step (`sfntedit` could not find `<target>.tmp`).
+  - An isolated run of the font recipe (`makeotfexe`, `tx`, `sfntedit`) with the
+    host `afdko` 3.6.2 succeeds and reproduces the expected 16,530,364-byte
+    `nsimsun.ttf`, so the font failure is not a toolchain problem. Two `make`
+    runs overlapped in the same build directory - one "Host information" banner
+    but two "Build finished" summaries in one log - so one run moved the `.tmp`
+    file the other still needed. The spike now takes an exclusive `flock` and
+    rotates the previous log instead of truncating it.
+  - The spike now preflights `i686-linux-gnu-gcc` and the MinGW C/C++ compilers,
+    probe-compiles with each of them, records compiler and afdko versions in the
+    log, uses `--output-sync=target` for readable logs and prints a deduplicated
+    failure summary.
+  - `build proton --build-mode=native` now plans the native dependency set
+    (`afiProtonBuildPackages`); the build itself is still a placeholder.
 - [ ] Evaluate the resulting native build and decide whether to replace the
       `build proton --build-mode=native` placeholder
+  - Next: install `gcc-i686-linux-gnu g++-i686-linux-gnu gcc-mingw-w64-i686
+    g++-mingw-w64-i686 g++-mingw-w64-x86-64` and rerun
+    `bash spike/proton-native/run.sh --fresh`.
 - [ ] Perform a real end-to-end install on Ubuntu 22.04 and 24.04
 - [ ] Validate the full Wine build dependency list by compiling Wine
 - [ ] Validate prebuilt Wine/Proton archive layouts and extraction paths

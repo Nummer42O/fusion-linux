@@ -97,6 +97,30 @@ afiWineBuildPackages=(
     wayland-protocols
 )
 
+# Extra host tools for a *native* (non-container) Proton build.  The Wine build
+# dependencies apply as well; these are the tools that the upstream Steam Runtime
+# image provides on top of them (see spike/proton-native/run.sh):
+#   gcc/g++-i686-linux-gnu  i386 "unix" libraries (dav1d, libsoup, ...)
+#   *-w64-mingw32-g*        Wine DLLs, wine-mono, EAC, ...
+#   libtool                wine-mono's autogen.sh/configure
+#   afdko/fonttools        bundled Windows fonts, ninja/nasm for meson/ffmpeg
+afiProtonBuildPackages=(
+    afdko
+    autoconf
+    automake
+    cmake
+    fontforge-nox
+    g++-i686-linux-gnu
+    gcc-i686-linux-gnu
+    libtool
+    nasm
+    ninja-build
+    python3-fonttools
+    rsync
+    unzip
+    zip
+)
+
 function packagePlanReset {
     afiPackagePlanGroups=()
     afiPackagePlanEntries=()
@@ -613,9 +637,23 @@ function depsPlanWineBuild {
     done
 }
 
+function depsPlanProtonBuild {
+    local package
+
+    # A native Proton build needs the Wine build dependencies plus the tools the
+    # Steam Runtime image normally provides.
+    for package in "${afiWineBuildPackages[@]}"; do
+        packagePlanAdd "build-proton" "$package" "Proton build dependency"
+    done
+    for package in "${afiProtonBuildPackages[@]}"; do
+        packagePlanAdd "build-proton" "$package" "Proton build dependency"
+    done
+}
+
 # shellcheck disable=SC2120
 function depsRunBuild {
     local target="${1:-$optBuildTarget}"
+    local useNative=0
 
     case "$target" in
         wine)
@@ -628,13 +666,28 @@ function depsRunBuild {
             systemAptInstall "build-wine" "${afiWineBuildPackages[@]}"
             ;;
         proton)
-            if [[ "$optBuildMode" == "container" ]]; then
-                if ! command -v docker >/dev/null 2>&1 \
-                    && ! command -v podman >/dev/null 2>&1; then
-                    die "Docker or Podman is required for the Proton container build." \
-                        "$afiExitError" \
-                        "Install Docker/Podman or use --build-mode=native."
+            if [[ "$optBuildMode" == "native" ]]; then
+                useNative=1
+            elif [[ "$optBuildMode" == "auto" ]] \
+                && ! command -v docker >/dev/null 2>&1 \
+                && ! command -v podman >/dev/null 2>&1; then
+                useNative=1
+            fi
+
+            if (( useNative )); then
+                packagePlanReset
+                depsPlanProtonBuild
+                if ! packagePlanConfirm "build-proton" \
+                    "Install the native Proton build dependencies?"; then
+                    die "The Proton build dependencies were declined." "$afiExitError"
                 fi
+                systemAptInstall "build-proton" \
+                    "${afiWineBuildPackages[@]}" "${afiProtonBuildPackages[@]}"
+            elif ! command -v docker >/dev/null 2>&1 \
+                && ! command -v podman >/dev/null 2>&1; then
+                die "Docker or Podman is required for the Proton container build." \
+                    "$afiExitError" \
+                    "Install Docker/Podman or use --build-mode=native."
             fi
             ;;
         *)

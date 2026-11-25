@@ -108,13 +108,19 @@ function buildProtonNativePlaceholder {
     local spikeScript="$afiInstallerDir/spike/proton-native/run.sh"
 
     if ((optDryRun == 1)); then
+        packagePlanReset
+        depsPlanProtonBuild
+        packagePlanPrint "build-proton"
         logInfo "[dry-run] native Proton build requires the spike script: $spikeScript"
         stateRecordArtifact "$afiProtonBuildDir/${buildName}.tar.gz"
         return 0
     fi
 
     logInfo "Native Proton builds are not implemented yet."
-    logInfo "Run the manual spike script first: $spikeScript"
+    logInfo "Verified host requirements so far (see spike/proton-native/):"
+    logInfo "  - i686-linux-gnu-gcc for the i386 dav1d/libsoup meson builds"
+    logInfo "  - i686-w64-mingw32-g{cc,++} and x86_64-w64-mingw32-g++ for wine-mono"
+    logInfo "Run the manual spike script before enabling this path: $spikeScript"
     die "Native Proton build is not implemented yet." \
         "$afiExitNotImplemented" \
         "Use --build-mode=container, or run the spike script and report its log."

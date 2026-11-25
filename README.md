@@ -177,43 +177,65 @@ anything.
   the matching Wine source branch, applies the Fusion patch, compiles and
   installs into `$WORK_DIR/fusion-wine-build`.
 - `build proton` with `--build-mode=container` uses the upstream
-  Docker/Podman/SteamRT build. `--build-mode=native` is a placeholder until the
-  native-build spike is evaluated. `auto` uses the container when Docker or
-  Podman is available, otherwise the native placeholder.
+  Docker/Podman/SteamRT build. `--build-mode=native` plans and installs the
+  native build dependencies (i686 cross compiler, MinGW C/C++, `afdko`, ...) and
+  then stops at a placeholder until the native spike below has been evaluated.
+  `auto` uses the container when Docker or Podman is available, otherwise native.
 - `--clean` removes the previous build directory before rebuilding.
 - Existing build outputs are reused when present and `--clean` is not used.
 
 Native Proton spike:
 
 ```bash
-bash spike/proton-native/run.sh [SOURCE_DIR]
+bash spike/proton-native/run.sh [SOURCE_DIR] [--jobs=N] [--fresh]
 ```
 
 The spike is gitignored. It defaults to `$HOME/fusion-proton-source`, generates
-a host Makefile with `CONTAINER := 1`, runs `make -j<nproc> redist`, and writes:
+a host Makefile with `CONTAINER := 1`, runs
+`make -j<N> --output-sync=target redist`, and writes:
 
 - `spike/proton-native/native-build.log`
-- `spike/proton-native/result.txt` (exit code, duration, artifact size and SHA-256)
+- `spike/proton-native/native-build.previous.log` (rotated copy of the last run)
+- `spike/proton-native/result.txt` (exit code, duration, jobs, artifact size, SHA-256)
+
+`--fresh` deletes `spike/proton-native/build` first, `--jobs=N` overrides the
+parallelism. A lock file (`spike/proton-native/.run.lock`) keeps a second run
+out of the build directory: the Source Han font recipe moves `<target>.tmp`
+into place, so two concurrent runs fail with bogus "No such file or directory"
+errors. A run that aborts early rotates the previous log instead of truncating
+it, so the evidence of the last real build survives.
 
 A native Proton build uses the host toolchain instead of the Steam Runtime
-image, so the host must provide the tools the image normally supplies. On
-Ubuntu 22.04/24.04 install the prerequisites with:
+image. Upstream CI installs only `ccache` and `fontforge-nox` on the host and
+builds everything inside Docker, so a native build has to provide what that
+image supplies. On Ubuntu 22.04/24.04 install the prerequisites with:
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y afdko bison ccache cmake flex fontforge-nox \
-    g++ gcc git make nasm ninja-build patch pkg-config python3 \
-    python3-fonttools rsync
+    g++-i686-linux-gnu g++-mingw-w64-i686 g++-mingw-w64-x86-64 \
+    gcc-i686-linux-gnu gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 \
+    libtool nasm ninja-build patch pkg-config python3 python3-fonttools rsync
 ```
 
-The spike checks these commands before starting. In particular, the Source Han
-font step needs `afdko`, and the Ume Gothic step needs `ttx`. Ubuntu's
-`python3-fonttools` package installs the `fontTools` module but no `ttx`
-console script, so the spike falls back to a `ttx` wrapper around
-`python3 -m fontTools.ttx`. Without `afdko`/`ttx` support `make` stops with exit
-code 127 and the font target is never created. The spike uses the Meson 1.8.x
-bundled in the Proton source, because Ubuntu 22.04's apt Meson is too old for
-this tree.
+The spike checks presence *and* usability: it compiles a trivial C/C++ program
+with `gcc`, `i686-linux-gnu-gcc`, both MinGW C compilers and both MinGW C++
+compilers (`-static-libgcc`, as used by `wine-mono`), so a toolchain that is
+installed but cannot link is reported immediately instead of minutes into the
+build. Notes:
+
+- `dav1d`, `libsoup`, ... are built for i386 with the `i686-linux-gnu-gcc` cross
+  toolchain (`i386-unix_TARGET` in `make/rules-common.mk`), not with `-m32`.
+- `wine-mono` needs `i686-w64-mingw32-g++` and `x86_64-w64-mingw32-g++`. Without
+  them its `configure` stops with "C compiler cannot create executables".
+- The Source Han fonts need `afdko`, the Ume Gothic fonts need `ttx`. Ubuntu's
+  `python3-fonttools` installs the `fontTools` module but no `ttx` console
+  script, so the spike falls back to a wrapper around
+  `python3 -m fontTools.ttx`.
+- The Meson bundled in the Proton source (1.8.x) is used, because Ubuntu 22.04's
+  apt Meson is too old for this tree.
+- A failed run prints a deduplicated failure summary (first failure plus one line
+  per distinct error) instead of only the last log lines.
 
 ### `status`, `doctor` and `clean`
 
