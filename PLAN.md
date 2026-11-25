@@ -178,9 +178,11 @@ Phase commit: `dbe543d`
     via `docker info` and reported); Podman and other Docker wrappers are
     rejected with a start hint. `--build-mode` lost its special error and is now
     reported like any other unknown option. New opt-in
-    `--remove-build-image` deletes the SteamRT image(s) after a fully successful
-    build only; a kept image is recorded as `docker-image:<ref>` in the manifest,
-    a removed or never pulled image leaves no entry.
+    `--remove-build-image` removes exactly the SteamRT image version the build
+    used (resolved via the generated Makefile's `get-steamrt-image`, recorded
+    with its image ID in `fusion-proton-build/.steamrt-image`), and only after a
+    fully successful build; a kept image is recorded as `docker-image:<ref>` in
+    the manifest, a removed or never pulled image leaves no entry.
 - [ ] Perform a real end-to-end install on Ubuntu 22.04 and 24.04
 - [ ] Validate the full Wine build dependency list by compiling Wine
 - [ ] Validate prebuilt Wine/Proton archive layouts and extraction paths

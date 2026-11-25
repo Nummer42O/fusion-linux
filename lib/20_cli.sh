@@ -107,7 +107,7 @@ uninstall options:
 build options:
   --jobs N             Parallel build jobs (default: number of CPUs)
   --clean              Remove the previous build directory first
-  --remove-build-image Remove the SteamRT Docker image after a successful build
+  --remove-build-image Remove the SteamRT image used by a successful build
 
 Proton builds always run inside the SteamRT container and therefore require
 Docker (rootful or rootless). Podman and other Docker wrappers are not

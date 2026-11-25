@@ -7,6 +7,7 @@
 readonly afiWineSourceUrl="https://gitlab.winehq.org/wine/wine.git"
 readonly afiProtonSourceUrl="https://github.com/GloriousEggroll/proton-ge-custom.git"
 readonly afiProtonImagePrefix="registry.gitlab.steamos.cloud/proton/steamrt"
+readonly afiProtonImageRecordName=".steamrt-image"
 
 function buildWineVersion {
     local output
@@ -142,52 +143,118 @@ function buildProtonDockerHint {
     esac
 }
 
-# SteamRT images are ~9.5 GB and only needed while building, which is why
-# --remove-build-image exists.
-function buildProtonImages {
-    command -v docker >/dev/null 2>&1 || return 0
-
-    docker image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null \
-        | awk -v prefix="$afiProtonImagePrefix" \
-            'index($0, prefix) == 1 && $0 !~ /:<none>$/'
+# The SteamRT image this build uses is resolved from the generated Makefile
+# (configure.sh bakes STEAMRT_IMAGE into it, otherwise Makefile.in's default
+# applies; its own get-steamrt-image target prints exactly the reference that
+# `make redist` will use). The reference and image ID are persisted next to the
+# build output so a later --remove-build-image can target exactly this version,
+# even when the tag has moved in the meantime.
+function buildProtonImageRecordFile {
+    printf '%s\n' "$afiProtonBuildDir/$afiProtonImageRecordName"
 }
 
-# Called only after the last build phase succeeded, so an interrupted or failed
-# build never deletes an image that may still be needed. Images that are still
-# present afterwards are recorded in the manifest; removed images (or images
-# that were never pulled) leave no entry.
-function buildProtonFinalizeImages {
-    local image
-    local images=()
-    local kept=()
+function buildProtonImageRecordGet {
+    local key="$1"
+    local file
 
-    mapfile -t images < <(buildProtonImages)
-    ((${#images[@]} > 0)) || return 0
+    file="$(buildProtonImageRecordFile)"
+    [[ -f "$file" ]] || return 0
+    awk -v key="$key" \
+        'index($0, key "=") == 1 { print substr($0, length(key) + 2); exit }' \
+        "$file"
+}
+
+function buildProtonImageFromMakefile {
+    local buildDir="$afiProtonBuildDir"
+
+    [[ -f "$buildDir/Makefile" ]] || return 0
+    command -v make >/dev/null 2>&1 || return 0
+    make --silent --no-print-directory -C "$buildDir" --file Makefile \
+        get-steamrt-image 2>/dev/null | tail -n1
+}
+
+function buildProtonImageRef {
+    local ref
+
+    # The record describes what this build actually used; the Makefile is only
+    # consulted when no record exists yet (or after --clean).
+    ref="$(buildProtonImageRecordGet ref)"
+    [[ -n "$ref" ]] || ref="$(buildProtonImageFromMakefile)"
+    printf '%s' "$ref"
+}
+
+function buildProtonImageSave {
+    local ref="$1"
+    local id
+    local file
+    local tmp
+
+    [[ -n "$ref" ]] || return 0
+    file="$(buildProtonImageRecordFile)"
+    [[ -d "$afiProtonBuildDir" ]] || return 0
+    id="$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
+
+    tmp="$file.tmp.$$"
+    if {
+        printf 'ref=%s\n' "$ref"
+        if [[ -n "$id" ]]; then
+            printf 'id=%s\n' "$id"
+        fi
+    } >"$tmp" 2>/dev/null; then
+        mv -f -- "$tmp" "$file" 2>/dev/null || rm -f -- "$tmp"
+    else
+        rm -f -- "$tmp"
+    fi
+}
+
+# Records the SteamRT image this build used, or removes exactly that image when
+# --remove-build-image was given. Called only after the last build phase
+# succeeded, so a failed or interrupted build never deletes a still needed
+# image. A removed image, or one that was never pulled, leaves no manifest
+# entry; a kept image is recorded as `docker-image:<ref>`.
+function buildProtonFinalizeImages {
+    local ref
+    local id
+
+    ref="$(buildProtonImageRef)"
+    if [[ -z "$ref" ]]; then
+        if ((optRemoveBuildImage == 1)); then
+            logWarn "No SteamRT image recorded for this build; nothing to remove."
+        fi
+        return 0
+    fi
+
+    if [[ "$ref" != "$afiProtonImagePrefix"* ]]; then
+        logWarn "Refusing to handle unexpected image reference: $ref"
+        return 0
+    fi
+
+    id="$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
+    if [[ -z "$id" ]]; then
+        logDebug "SteamRT image is not present locally: $ref"
+        return 0
+    fi
+
+    buildProtonImageSave "$ref"
 
     if ((optRemoveBuildImage == 1)); then
         if ((optDryRun == 1)); then
-            for image in "${images[@]}"; do
-                logInfo "[dry-run] would remove build image $image"
-            done
+            logInfo "[dry-run] would remove build image $ref"
             return 0
         fi
 
-        for image in "${images[@]}"; do
-            if docker image rm -- "$image" >/dev/null 2>&1; then
-                logSuccess "Removed build image: $image"
-                stateJournal "image" "removed" "$image"
-            else
-                logWarn "Could not remove build image: $image"
-                kept+=("$image")
-            fi
-        done
-    else
-        kept=("${images[@]}")
+        # Removing by ID pins this exact version; the reference is only a
+        # fallback for images that carry several tags.
+        if docker image rm -- "$id" >/dev/null 2>&1 \
+            || docker image rm -- "$ref" >/dev/null 2>&1; then
+            logSuccess "Removed build image: $ref"
+            stateJournal "image" "removed" "$ref"
+            return 0
+        fi
+        logWarn "Could not remove build image: $ref"
     fi
 
-    for image in "${kept[@]}"; do
-        stateRecordArtifact "docker-image:$image"
-    done
+    stateRecordArtifact "docker-image:$ref"
 }
 
 function buildProton {
@@ -272,6 +339,11 @@ function buildProton {
         die "Proton configure failed." "$afiExitError"
     fi
     stepEnd "ok"
+
+    # Remember which image this build uses (the reference already exists locally
+    # at this point: configure.sh pulls it while checking the container engine),
+    # so a later --remove-build-image can target exactly this version.
+    buildProtonImageSave "$(buildProtonImageFromMakefile)"
 
     stepBegin "$stepTotal" "Compiling Proton"
     if ! ( cd "$afiProtonBuildDir" && make -j"$optJobs" redist ); then

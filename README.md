@@ -184,10 +184,17 @@ anything.
   `$WORK_DIR/fusion-proton-build`.
 - `--clean` removes the previous build directory before rebuilding.
 - Existing build outputs are reused when present and `--clean` is not used.
-- `--remove-build-image` deletes the SteamRT image(s) after the build completed
-  successfully. It is opt-in because re-pulling costs ~9.5 GB of download. A
-  failed or interrupted build never removes the image. When the image is kept it
-  is recorded as an artifact (`docker-image:<ref>`) in the manifest, so a later
+- `--remove-build-image` removes the one SteamRT image that this build used,
+  after the build completed successfully. The reference is resolved from the
+  generated `Makefile` (`configure.sh` bakes `STEAMRT_IMAGE` into it, otherwise
+  `Makefile.in`'s default applies) and written with its image ID to
+  `$WORK_DIR/fusion-proton-build/.steamrt-image`, so a later run removes exactly
+  that version — even if the tag has moved since. Removal targets the image ID
+  and falls back to the reference; nothing outside the
+  `registry.gitlab.steamos.cloud/proton/steamrt` namespace is ever touched.
+  It is opt-in because re-pulling costs ~9.5 GB of download. A failed or
+  interrupted build never removes the image. When the image is kept it is
+  recorded as an artifact (`docker-image:<ref>`) in the manifest, so a later
   cleanup has a record of it; a removed image or one that was never pulled
   leaves no entry. Valid for `build proton` and for
   `install --runtime proton --runtime-source build`.
