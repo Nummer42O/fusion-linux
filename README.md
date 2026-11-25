@@ -12,8 +12,8 @@ it from a checkout of this repository.
 |--------|-----------|
 | Ubuntu 22.04 LTS | Supported |
 | Ubuntu 24.04 LTS | Supported |
-| Ubuntu derivatives (`ID_LIKE=ubuntu`, Mint, Pop!_OS, Zorin, elementary) | Not officially supported; warns and continues |
-| Other apt-based systems | Not officially supported; warns and continues best-effort |
+| Ubuntu derivatives (`ID_LIKE=ubuntu`, Mint, Pop!_OS, Zorin, elementary) | Not officially supported |
+| Other apt-based systems | Not officially supported |
 | Non-apt systems | Aborts before making changes |
 
 The installer is x86_64-only.
@@ -21,7 +21,6 @@ The installer is x86_64-only.
 ### Requirements
 
 - `sudo` access for apt, WineHQ/Mozilla repository setup and system changes
-- internet access for packages and downloads
 - at least 10 GB free space in the installation filesystem
 - more space for Wine/Proton source trees and builds
 - a graphical session for running Fusion
