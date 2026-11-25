@@ -207,10 +207,13 @@ sudo apt-get install -y afdko bison ccache cmake flex fontforge-nox \
 ```
 
 The spike checks these commands before starting. In particular, the Source Han
-font step needs `afdko`, and `ttx` comes from `python3-fonttools`; without them
-`make` stops with exit code 127 and the font target is never created. The spike
-uses the Meson 1.8.x bundled in the Proton source, because Ubuntu 22.04's apt
-Meson is too old for this tree.
+font step needs `afdko`, and the Ume Gothic step needs `ttx`. Ubuntu's
+`python3-fonttools` package installs the `fontTools` module but no `ttx`
+console script, so the spike falls back to a `ttx` wrapper around
+`python3 -m fontTools.ttx`. Without `afdko`/`ttx` support `make` stops with exit
+code 127 and the font target is never created. The spike uses the Meson 1.8.x
+bundled in the Proton source, because Ubuntu 22.04's apt Meson is too old for
+this tree.
 
 ### `status`, `doctor` and `clean`
 

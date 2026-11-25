@@ -134,8 +134,14 @@ Phase commit: `dbe543d`
     uses the bundled Meson 1.8.x instead of Ubuntu 22.04's Meson 0.61.
   - The generated native Makefile now pins `SOURCE_DATE_EPOCH` and the spike
     preflights the required host commands.
-- [ ] Install the missing native host tools and rerun the spike to reach the
+- [x] Install the missing native host tools and rerun the spike to reach the
       compiler stages
+  - 2026-11-25 rerun on Ubuntu 22.04 stopped in the preflight with
+    `missing native Proton build commands: ttx`: the `python3-fonttools`
+    package provides the `fontTools` module but no `ttx` console script.
+  - The spike now falls back to a generated `ttx` wrapper that calls
+    `python3 -m fontTools.ttx`, so only a missing `fontTools` module counts as
+    an error.
 - [ ] Evaluate the resulting native build and decide whether to replace the
       `build proton --build-mode=native` placeholder
 - [ ] Perform a real end-to-end install on Ubuntu 22.04 and 24.04
