@@ -9,9 +9,6 @@ logs/
 reports/
 manifests/
 
-# Manual native Proton build spike (see spike/proton-native/run.sh)
-spike/
-
 # Local test leftovers
 tmp/
 *.log

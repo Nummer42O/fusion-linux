@@ -41,7 +41,6 @@ optRemovePackages=0
 optRemoveSystemChanges=0
 
 optBuildTarget=""
-optBuildMode="auto"
 optJobs=""
 optBuildClean=0
 
@@ -105,9 +104,11 @@ uninstall options:
                        Revert system changes recorded in the manifest
 
 build options:
-  --build-mode MODE    auto | native | container (default: auto)
   --jobs N             Parallel build jobs (default: number of CPUs)
   --clean              Remove the previous build directory first
+
+Proton builds always run inside the SteamRT container and therefore require
+Docker or Podman. There is no native Proton build path.
 
 clean options:
   --artifacts          Remove build artifacts
@@ -302,10 +303,7 @@ function cliParse {
                 shift
                 ;;
             --build-mode|--build-mode=*)
-                cliTakeValue "$arg" "${2-}" \
-                    || cliUsageError "--build-mode requires a value."
-                optBuildMode="$cliValue"
-                shift "$cliConsumed"
+                cliUsageError "--build-mode was removed: the Proton build always uses the container engine."
                 ;;
             --jobs|--jobs=*)
                 cliTakeValue "$arg" "${2-}" \
@@ -407,10 +405,6 @@ function cliValidate {
             if [[ "$optBuildTarget" != "wine" && "$optBuildTarget" != "proton" ]]; then
                 cliUsageError "build requires a target: wine or proton."
             fi
-            case "$optBuildMode" in
-                auto|native|container) ;;
-                *) cliUsageError "Invalid --build-mode value: $optBuildMode" ;;
-            esac
             ;;
         status)
             ;;

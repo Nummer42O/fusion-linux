@@ -103,54 +103,37 @@ function buildWine {
     logSuccess "Patched Wine build complete: $afiWineBuildDir"
 }
 
-function buildProtonNativePlaceholder {
-    local buildName="${optProtonVersion:-$afiDefaultProtonVersion}"
-    local spikeScript="$afiInstallerDir/spike/proton-native/run.sh"
-
-    if ((optDryRun == 1)); then
-        packagePlanReset
-        depsPlanProtonBuild
-        packagePlanPrint "build-proton"
-        logInfo "[dry-run] native Proton build requires the spike script: $spikeScript"
-        stateRecordArtifact "$afiProtonBuildDir/${buildName}.tar.gz"
-        return 0
+function buildProtonEngine {
+    if command -v docker >/dev/null 2>&1; then
+        printf 'docker'
+    elif command -v podman >/dev/null 2>&1; then
+        printf 'podman'
     fi
-
-    logInfo "Native Proton builds are not implemented yet."
-    logInfo "Verified host requirements so far (see spike/proton-native/):"
-    logInfo "  - i686-linux-gnu-gcc for the i386 dav1d/libsoup meson builds"
-    logInfo "  - i686-w64-mingw32-g{cc,++} and x86_64-w64-mingw32-g++ for wine-mono"
-    logInfo "Run the manual spike script before enabling this path: $spikeScript"
-    die "Native Proton build is not implemented yet." \
-        "$afiExitNotImplemented" \
-        "Use --build-mode=container, or run the spike script and report its log."
 }
 
 function buildProton {
-    local mode="$optBuildMode"
     local buildName="${optProtonVersion:-$afiDefaultProtonVersion}"
     local tarFile="$afiProtonBuildDir/${buildName}.tar.gz"
-
-    if [[ "$mode" == "auto" ]]; then
-        if command -v docker >/dev/null 2>&1 \
-            || command -v podman >/dev/null 2>&1; then
-            mode="container"
-        else
-            mode="native"
-        fi
-        logInfo "Selected Proton build mode: $mode"
-    fi
-
-    if [[ "$mode" == "native" ]]; then
-        buildProtonNativePlaceholder
-        return 0
-    fi
+    local engine
 
     if [[ -f "$tarFile" && "$optBuildClean" -eq 0 ]]; then
         logSuccess "Patched Proton archive already exists: $tarFile"
         stateRecordArtifact "$tarFile"
         return 0
     fi
+
+    # The Proton build always runs in the SteamRT container. A native build would
+    # have to replicate that image's toolchain on the host (i686 cross-GCC for the
+    # dav1d/libsoup i386 builds, MinGW C/C++ for wine-mono, afdko/fontTools for the
+    # bundled fonts and the Meson bundled with the source); it was prototyped and
+    # dropped as impractical.
+    engine="$(buildProtonEngine)"
+    if [[ -z "$engine" && "$optDryRun" -eq 0 ]]; then
+        die "Docker or Podman is required for the Proton build." \
+            "$afiExitError" \
+            "Install Docker or Podman; the build runs in the SteamRT container."
+    fi
+    logInfo "Proton build: container engine ${engine:-none}, SteamRT image"
 
     depsRunBuild proton
 
@@ -193,7 +176,8 @@ function buildProton {
     stepBegin 4 "Configuring Proton"
     if ! ( cd "$afiProtonBuildDir" \
         && "$afiProtonSourceDir/configure.sh" \
-            --build-name="$buildName" ); then
+            --build-name="$buildName" \
+            --container-engine="$engine" ); then
         stepEnd "fail"
         die "Proton configure failed." "$afiExitError"
     fi

@@ -159,13 +159,22 @@ Phase commit: `dbe543d`
     probe-compiles with each of them, records compiler and afdko versions in the
     log, uses `--output-sync=target` for readable logs and prints a deduplicated
     failure summary.
-  - `build proton --build-mode=native` now plans the native dependency set
-    (`afiProtonBuildPackages`); the build itself is still a placeholder.
-- [ ] Evaluate the resulting native build and decide whether to replace the
+  - `build proton --build-mode=native` planned the native dependency set
+    (`afiProtonBuildPackages`); the build itself stayed a placeholder. Both were
+    removed again on 2026-11-25, see the decision below.
+- [x] Evaluate the resulting native build and decide whether to replace the
       `build proton --build-mode=native` placeholder
-  - Next: install `gcc-i686-linux-gnu g++-i686-linux-gnu gcc-mingw-w64-i686
-    g++-mingw-w64-i686 g++-mingw-w64-x86-64` and rerun
-    `bash spike/proton-native/run.sh --fresh`.
+  - **2026-11-25 decision: abandoned.** The container build is the only supported
+    Proton path. The host would have to replicate the whole SteamRT toolchain
+    (i686 cross-GCC for the i386 `dav1d`/`libsoup` builds, MinGW C/C++ for
+    `wine-mono`, `afdko`/fontTools for the bundled fonts, bundled Meson), and the
+    two hard blockers found by the spike were not worth chasing.
+  - Removed: `--build-mode`, `buildProtonNativePlaceholder`,
+    `afiProtonBuildPackages`, `depsPlanProtonBuild` and the
+    `spike/proton-native` directory together with its `.gitignore` entry.
+  - `build proton` now always builds in the SteamRT container and passes the
+    detected engine (`docker`, else `podman`) to `configure.sh --container-engine`.
+    `--build-mode` is rejected with an explanatory message (exit code 2).
 - [ ] Perform a real end-to-end install on Ubuntu 22.04 and 24.04
 - [ ] Validate the full Wine build dependency list by compiling Wine
 - [ ] Validate prebuilt Wine/Proton archive layouts and extraction paths

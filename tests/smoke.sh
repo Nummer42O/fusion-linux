@@ -66,9 +66,17 @@ assertContains "$installOutput" "Result: dry-run" "install dry-run result"
 assertMissing "$installDir" "install dry-run must not create the install directory"
 pass "install dry-run"
 
-protonOutput="$("$installer" build proton --build-mode=native --dry-run --yes 2>&1)"
-assertContains "$protonOutput" "native Proton build requires the spike script" "native Proton placeholder"
-pass "native Proton dry-run"
+protonOutput="$("$installer" build proton --dry-run --yes 2>&1)"
+assertContains "$protonOutput" "SteamRT" "container Proton dry-run"
+pass "container proton dry-run"
+
+buildModeStatus=0
+buildModeOutput="$("$installer" build proton --build-mode=container --dry-run --yes 2>&1)" \
+    || buildModeStatus=$?
+[[ "$buildModeStatus" -eq 2 ]] \
+    || fail "--build-mode must be rejected with exit code 2 (got $buildModeStatus)"
+assertContains "$buildModeOutput" "--build-mode was removed" "--build-mode removal message"
+pass "--build-mode rejected"
 
 fixturePrefix="$installDir/wineprefixes/default"
 mkdir -p "$installDir/.installer" "$fixturePrefix" "$appsDir"

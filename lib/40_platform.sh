@@ -93,7 +93,7 @@ function platformPrintBanner {
             logInfo "Proton build: $optProtonVersion"
         fi
     elif [[ "$commandName" == "build" ]]; then
-        logInfo "Build target: $optBuildTarget ($optBuildMode)"
+        logInfo "Build target: $optBuildTarget"
     fi
 
     if ((${#afiSummaryWarnings[@]} > 0)); then
