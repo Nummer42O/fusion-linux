@@ -170,26 +170,35 @@ anything.
 
 ```bash
 ./autodesk_fusion_installer_x86-64.sh build wine [--jobs N] [--clean]
-./autodesk_fusion_installer_x86-64.sh build proton [--jobs N] [--clean]
+./autodesk_fusion_installer_x86-64.sh build proton [--jobs N] [--clean] [--remove-build-image]
 ```
 
 - `build wine` installs the Wine build dependencies after confirmation, clones
   the matching Wine source branch, applies the Fusion patch, compiles and
   installs into `$WORK_DIR/fusion-wine-build`.
 - `build proton` builds GE-Proton with the Fusion window patch inside the SteamRT
-  container, so **Docker or Podman is required**. The engine is detected
-  automatically (Docker first, then Podman) and passed to `configure.sh`; the
-  first run pulls the SteamRT SDK image (~9.5 GB). The result is
-  `<version>.tar.gz` in `$WORK_DIR/fusion-proton-build`.
+  container, so **Docker is required**. Only Docker is supported (rootful or
+  rootless); Podman and other Docker wrappers are rejected. The mode is detected
+  via `docker info` and reported, `docker` is passed to
+  `configure.sh --container-engine`, and the first run pulls the SteamRT SDK
+  image (~9.5 GB). The result is `<version>.tar.gz` in
+  `$WORK_DIR/fusion-proton-build`.
 - `--clean` removes the previous build directory before rebuilding.
 - Existing build outputs are reused when present and `--clean` is not used.
+- `--remove-build-image` deletes the SteamRT image(s) after the build completed
+  successfully. It is opt-in because re-pulling costs ~9.5 GB of download. A
+  failed or interrupted build never removes the image. When the image is kept it
+  is recorded as an artifact (`docker-image:<ref>`) in the manifest, so a later
+  cleanup has a record of it; a removed image or one that was never pulled
+  leaves no entry. Valid for `build proton` and for
+  `install --runtime proton --runtime-source build`.
 
 There is no native Proton build path. It was prototyped and dropped: the host
 would have to replicate the whole SteamRT toolchain (i686 cross-GCC for the
 `dav1d`/`libsoup` i386 builds, MinGW C/C++ for `wine-mono`, `afdko`/fontTools for
 the bundled Windows fonts and the Meson bundled with the source), which is not
-worth the maintenance. `--build-mode` was removed accordingly; the container
-build is always used.
+worth the maintenance. The former `--build-mode` switch is gone; it is now
+reported like any other unknown option.
 
 ### `status`, `doctor` and `clean`
 

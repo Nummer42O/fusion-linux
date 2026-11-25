@@ -75,8 +75,36 @@ buildModeOutput="$("$installer" build proton --build-mode=container --dry-run --
     || buildModeStatus=$?
 [[ "$buildModeStatus" -eq 2 ]] \
     || fail "--build-mode must be rejected with exit code 2 (got $buildModeStatus)"
-assertContains "$buildModeOutput" "--build-mode was removed" "--build-mode removal message"
-pass "--build-mode rejected"
+assertContains "$buildModeOutput" "Unknown argument: --build-mode=container" \
+    "unknown option message"
+pass "unknown option rejected"
+
+removeImageStatus=0
+removeImageOutput="$("$installer" build wine --remove-build-image --dry-run --yes 2>&1)" \
+    || removeImageStatus=$?
+[[ "$removeImageStatus" -eq 2 ]] \
+    || fail "--remove-build-image with wine must exit 2 (got $removeImageStatus)"
+assertContains "$removeImageOutput" "--remove-build-image is only valid with 'build proton'" \
+    "--remove-build-image validation message"
+pass "--remove-build-image validation"
+
+removeImageDryOutput="$("$installer" build proton --remove-build-image --dry-run --yes 2>&1)" \
+    || fail "--remove-build-image dry-run must succeed"
+assertContains "$removeImageDryOutput" "SteamRT" "remove-build-image dry-run"
+pass "--remove-build-image dry-run"
+
+installRemoveImageStatus=0
+"$installer" install --remove-build-image --dry-run --yes --dir "$installDir" \
+    >/dev/null 2>&1 || installRemoveImageStatus=$?
+[[ "$installRemoveImageStatus" -eq 2 ]] \
+    || fail "install --remove-build-image must exit 2 (got $installRemoveImageStatus)"
+pass "--remove-build-image rejected for install"
+
+installBuildImageOutput="$("$installer" install --runtime proton --runtime-source build \
+    --remove-build-image --dry-run --yes --dir "$installDir" 2>&1)" \
+    || fail "install --runtime proton --runtime-source build --remove-build-image dry-run must succeed"
+assertContains "$installBuildImageOutput" "would prepare Proton" "install-driven Proton build dry-run"
+pass "--remove-build-image accepted for install-driven builds"
 
 fixturePrefix="$installDir/wineprefixes/default"
 mkdir -p "$installDir/.installer" "$fixturePrefix" "$appsDir"

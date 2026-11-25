@@ -172,9 +172,15 @@ Phase commit: `dbe543d`
   - Removed: `--build-mode`, `buildProtonNativePlaceholder`,
     `afiProtonBuildPackages`, `depsPlanProtonBuild` and the
     `spike/proton-native` directory together with its `.gitignore` entry.
-  - `build proton` now always builds in the SteamRT container and passes the
-    detected engine (`docker`, else `podman`) to `configure.sh --container-engine`.
-    `--build-mode` is rejected with an explanatory message (exit code 2).
+  - `build proton` now always builds in the SteamRT container and passes
+    `--container-engine=docker` to `configure.sh`.
+  - 2026-11-25 follow-up: only Docker is accepted (rootful or rootless, detected
+    via `docker info` and reported); Podman and other Docker wrappers are
+    rejected with a start hint. `--build-mode` lost its special error and is now
+    reported like any other unknown option. New opt-in
+    `--remove-build-image` deletes the SteamRT image(s) after a fully successful
+    build only; a kept image is recorded as `docker-image:<ref>` in the manifest,
+    a removed or never pulled image leaves no entry.
 - [ ] Perform a real end-to-end install on Ubuntu 22.04 and 24.04
 - [ ] Validate the full Wine build dependency list by compiling Wine
 - [ ] Validate prebuilt Wine/Proton archive layouts and extraction paths

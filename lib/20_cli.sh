@@ -43,6 +43,7 @@ optRemoveSystemChanges=0
 optBuildTarget=""
 optJobs=""
 optBuildClean=0
+optRemoveBuildImage=0
 
 optCleanScope=""
 
@@ -106,9 +107,13 @@ uninstall options:
 build options:
   --jobs N             Parallel build jobs (default: number of CPUs)
   --clean              Remove the previous build directory first
+  --remove-build-image Remove the SteamRT Docker image after a successful build
 
 Proton builds always run inside the SteamRT container and therefore require
-Docker or Podman. There is no native Proton build path.
+Docker (rootful or rootless). Podman and other Docker wrappers are not
+supported. There is no native Proton build path. The first build pulls the
+SteamRT SDK image (~9.5 GB); use --remove-build-image to delete it again once
+the build has completed successfully.
 
 clean options:
   --artifacts          Remove build artifacts
@@ -302,9 +307,6 @@ function cliParse {
                 optRemoveSystemChanges=1
                 shift
                 ;;
-            --build-mode|--build-mode=*)
-                cliUsageError "--build-mode was removed: the Proton build always uses the container engine."
-                ;;
             --jobs|--jobs=*)
                 cliTakeValue "$arg" "${2-}" \
                     || cliUsageError "--jobs requires a value."
@@ -313,6 +315,10 @@ function cliParse {
                 ;;
             --clean)
                 optBuildClean=1
+                shift
+                ;;
+            --remove-build-image)
+                optRemoveBuildImage=1
                 shift
                 ;;
             --artifacts|--cache|--logs)
@@ -420,6 +426,24 @@ function cliValidate {
             cliUsageError "Unknown command: $commandName"
             ;;
     esac
+
+    if ((optRemoveBuildImage)); then
+        case "$commandName" in
+            build)
+                if [[ "$optBuildTarget" != "proton" ]]; then
+                    cliUsageError "--remove-build-image is only valid with 'build proton'."
+                fi
+                ;;
+            install)
+                if [[ "$optRuntime" != "proton" || "$optRuntimeSource" != "build" ]]; then
+                    cliUsageError "--remove-build-image requires a Proton build (--runtime proton --runtime-source build)."
+                fi
+                ;;
+            *)
+                cliUsageError "--remove-build-image is only valid with 'build proton'."
+                ;;
+        esac
+    fi
 
     if [[ -z "$optJobs" ]]; then
         optJobs="$(nproc 2>/dev/null || printf '1')"
