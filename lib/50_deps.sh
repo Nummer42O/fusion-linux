@@ -96,6 +96,20 @@ afiWineBuildPackages=(
     pkg-config
     wayland-protocols
 )
+# CPython build dependencies for the pyenv fallback used by the Proton runtime.
+# curl, git and ca-certificates come from the core runtime group.
+afiPythonBuildPackages=(
+    build-essential
+    libbz2-dev
+    libffi-dev
+    liblzma-dev
+    libncurses-dev
+    libreadline-dev
+    libsqlite3-dev
+    libssl-dev
+    xz-utils
+    zlib1g-dev
+)
 
 function packagePlanReset {
     afiPackagePlanGroups=()
@@ -518,6 +532,15 @@ function depsPlanSpacenavd {
     done
 }
 
+function depsPlanPython {
+    local package
+
+    for package in "${afiPythonBuildPackages[@]}"; do
+        packagePlanAdd "python" "$package" \
+            "CPython $afiDefaultPythonVersion build dependency"
+    done
+}
+
 function depsEnsureWineRuntime {
     if depsWineVersionAtLeast "11.1"; then
         logSuccess "System Wine is already 11.1 or newer."
@@ -600,9 +623,14 @@ function depsRunInstall {
         fi
     fi
 
-    if [[ "${optRuntime:-wine}" == "wine" ]]; then
-        depsEnsureWineRuntime
-    fi
+    case "${optRuntime:-wine}" in
+        wine)
+            depsEnsureWineRuntime
+            ;;
+        proton)
+            pythonPlanBuildDeps
+            ;;
+    esac
 }
 
 function depsPlanWineBuild {

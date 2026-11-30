@@ -102,7 +102,8 @@ uninstall options:
   --keep-prefix        Keep the Wine prefix
   --remove-packages    Remove packages installed by this installer
   --remove-system-changes
-                       Revert system changes recorded in the manifest
+                       Revert system changes recorded in the manifest and
+                       remove a Proton Python provisioned by this installer
 
 build options:
   --jobs N             Parallel build jobs (default: number of CPUs)

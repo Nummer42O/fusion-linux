@@ -188,3 +188,45 @@ Phase commit: `dbe543d`
 - [ ] Validate prebuilt Wine/Proton archive layouts and extraction paths
 - [ ] Test `--remove-packages` and `--remove-system-changes` on a disposable system
 - [ ] Decide whether checksum pinning gets a dedicated CLI option
+
+## 2026-11-30 — Proton runtime Python (pyenv fallback)
+
+`install --runtime proton` failed on Ubuntu 22.04 while creating the Wine prefix:
+`SyntaxError` in `runtime/GE-Proton11-Fusion/protonfixes/util.py:37`
+(`type StrPath = str | Path`, PEP 695). The bundled `umu-protonfixes` requires
+Python 3.12+, while 22.04 ships 3.10. The `proton` script uses
+`#!/usr/bin/env python3` and imports `protonfixes` unconditionally, so no
+environment variable can skip it. The upstream import chain has exactly two
+3.12/3.11-only blockers: that type alias and `from datetime import datetime, UTC`.
+
+Decision:
+
+- Use the system `python3` when it is at least 3.12 (Ubuntu 24.04).
+- Otherwise provision the pinned CPython 3.12.16 with pyenv. pyenv must be
+  installed and in `PATH`; `$PYENV_ROOT/bin/pyenv` and `~/.pyenv/bin/pyenv` are
+  probed as fallbacks. The CPython apt build dependencies are a separate
+  confirmed package group.
+- Expose the chosen interpreter through `$INSTALL_DIR/bin/python3` and `python`
+  shims that `exec` it. Only Proton invocations (prefix creation, launcher and
+  identity-manager helper) prepend that directory to `PATH`, so the shim never
+  affects the rest of the system.
+- Record `pythonVersion`, `pythonInterpreter` and `pythonManaged` in the
+  manifest; `status` and `doctor` report and validate them.
+- A provisioned pyenv version is recorded as an artifact and as an undo entry.
+  `uninstall --remove-system-changes` removes it only when this installer created
+  it and no other registered installation references the same version.
+
+Rejected:
+
+- Patching the bundled `util.py`: the patch would have to be repeated for every
+  runtime update and would hide further incompatibilities.
+- Always provisioning via pyenv: unnecessary on Ubuntu 24.04, where the system
+  Python already satisfies the requirement.
+- Pre-fetching the CPython tarball through `downloadFetch`: the interpreter build
+  is a one-time operation, so python-build downloads it directly. Consequence:
+  `--offline` cannot provision a missing interpreter and fails with a hint.
+
+Follow-ups:
+
+- [ ] Validate a real pyenv CPython build and Proton prefix creation on Ubuntu 22.04
+- [ ] Validate the system-Python path on Ubuntu 24.04

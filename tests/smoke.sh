@@ -59,11 +59,14 @@ pass "version"
 
 statusOutput="$("$installer" status --json 2>&1)"
 assertContains "$statusOutput" '"command":"status"' "status JSON"
+assertContains "$statusOutput" '"pythonVersion"' "status JSON Python field"
 pass "status JSON"
 
 installOutput="$("$installer" install --dry-run --yes --dir "$installDir" 2>&1)"
 assertContains "$installOutput" "Result: dry-run" "install dry-run result"
 assertMissing "$installDir" "install dry-run must not create the install directory"
+[[ "$installOutput" != *"Proton Python"* ]] \
+    || fail "wine dry-run must not prepare the Proton Python"
 pass "install dry-run"
 
 protonOutput="$("$installer" build proton --dry-run --yes 2>&1)"
@@ -105,6 +108,82 @@ installBuildImageOutput="$("$installer" install --runtime proton --runtime-sourc
     || fail "install --runtime proton --runtime-source build --remove-build-image dry-run must succeed"
 assertContains "$installBuildImageOutput" "would prepare Proton" "install-driven Proton build dry-run"
 pass "--remove-build-image accepted for install-driven builds"
+
+protonPythonOutput="$("$installer" install --runtime proton --dry-run --yes \
+    --dir "$installDir" 2>&1)"
+assertContains "$protonPythonOutput" "would prepare the Proton Python interpreter" \
+    "proton install dry-run Python preparation"
+pass "proton install Python dry-run"
+
+pythonVersion="3.12.16"
+pyenvRoot="$tmpDir/pyenv"
+pythonInstall="$tmpDir/python-install"
+mkdir -p "$pyenvRoot/versions/$pythonVersion/bin"
+printf '#!/usr/bin/env bash\nexit 0\n' \
+    >"$pyenvRoot/versions/$pythonVersion/bin/python3"
+chmod 0755 "$pyenvRoot/versions/$pythonVersion/bin/python3"
+
+writePythonFixture() {
+    local installDirPath="$1"
+    local id="$2"
+
+    mkdir -p "$installDirPath/.installer"
+    cat >"$installDirPath/.installer/manifest" <<EOF
+schema=1
+id=$id
+state=installed
+installDir=$installDirPath
+workDir=$workDir
+runtime=proton
+protonVersion=GE-Proton11-Fusion
+prefix=$installDirPath/protonprefix/pfx
+pythonVersion=$pythonVersion
+pythonInterpreter=$pyenvRoot/versions/$pythonVersion/bin/python3
+pythonManaged=pyenv
+undo.1=removePyenvVersion|$pythonVersion|$pyenvRoot
+EOF
+}
+
+writePythonFixture "$pythonInstall" "python-keep"
+"$installer" uninstall --dir "$pythonInstall" --yes >/tmp/afi-smoke-python-keep.out 2>&1 \
+    || fail "uninstall without --remove-system-changes must succeed"
+assertPresent "$pyenvRoot/versions/$pythonVersion" \
+    "uninstall must keep a pyenv Python without --remove-system-changes"
+pass "uninstall keeps Proton Python by default"
+
+writePythonFixture "$pythonInstall" "python-remove"
+"$installer" uninstall --dir "$pythonInstall" --remove-system-changes --yes \
+    >/tmp/afi-smoke-python-remove.out 2>&1 \
+    || fail "uninstall with --remove-system-changes must succeed"
+assertMissing "$pyenvRoot/versions/$pythonVersion" \
+    "uninstall --remove-system-changes must remove the provisioned pyenv Python"
+pass "uninstall removes provisioned Proton Python"
+
+mkdir -p "$pyenvRoot/versions/$pythonVersion/bin"
+printf '#!/usr/bin/env bash\nexit 0\n' \
+    >"$pyenvRoot/versions/$pythonVersion/bin/python3"
+chmod 0755 "$pyenvRoot/versions/$pythonVersion/bin/python3"
+
+sharedA="$tmpDir/shared-a"
+sharedB="$tmpDir/shared-b"
+writePythonFixture "$sharedA" "shared-a"
+writePythonFixture "$sharedB" "shared-b"
+printf 'shared-a\tinstalled\tproton\t%s\t2026-01-01T00:00:00+00:00\nshared-b\tinstalled\tproton\t%s\t2026-01-01T00:00:00+00:00\n' \
+    "$sharedA" "$sharedB" >"$XDG_STATE_HOME/autodesk-fusion/registry"
+
+"$installer" uninstall --dir "$sharedA" --remove-system-changes --yes \
+    >/tmp/afi-smoke-python-shared-a.out 2>&1 \
+    || fail "uninstalling the first shared installation must succeed"
+assertPresent "$pyenvRoot/versions/$pythonVersion" \
+    "a pyenv Python used by another installation must be kept"
+pass "shared Proton Python is kept"
+
+"$installer" uninstall --dir "$sharedB" --remove-system-changes --yes \
+    >/tmp/afi-smoke-python-shared-b.out 2>&1 \
+    || fail "uninstalling the last shared installation must succeed"
+assertMissing "$pyenvRoot/versions/$pythonVersion" \
+    "the last installation must remove the shared pyenv Python"
+pass "shared Proton Python is removed with the last installation"
 
 fixturePrefix="$installDir/wineprefixes/default"
 mkdir -p "$installDir/.installer" "$fixturePrefix" "$appsDir"

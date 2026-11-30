@@ -18,6 +18,7 @@ modules=(
     30_state.sh
     40_platform.sh
     50_deps.sh
+    55_python.sh
     60_download.sh
     70_patch.sh
     80_build.sh

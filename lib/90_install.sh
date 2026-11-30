@@ -318,6 +318,9 @@ function installStepPrefix {
         export USER="$wineUser"
         export STEAM_COMPAT_CLIENT_INSTALL_PATH="$steamClientPath"
         export STEAM_COMPAT_DATA_PATH="$protonPrefixDirectory"
+        # Proton's shebang resolves python3 through PATH; the shims keep the
+        # newer interpreter visible to protonfixes only.
+        export PATH="$afiInstallDir/bin:$PATH"
         if ! "$protonDirectory/proton" run wineboot --init; then
             die "Could not initialise the Proton prefix." "$afiExitError"
         fi
@@ -551,6 +554,8 @@ function installWriteLauncher {
         printf '    exit 1\n'
         printf 'fi\n\n'
         printf 'if [[ -n "$PROTON" ]]; then\n'
+        printf "    PATH=%q:\$PATH\n" "$afiInstallDir/bin"
+        printf '    export PATH\n'
         printf '    STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_COMPAT_CLIENT_INSTALL_PATH" \\\n'
         printf '    STEAM_COMPAT_DATA_PATH="$STEAM_COMPAT_DATA_PATH" \\\n'
         printf '    "$PROTON" run "$LAUNCHER"\n'
@@ -578,6 +583,8 @@ function installWriteLauncher {
         printf '    exit 1\n'
         printf 'fi\n\n'
         printf 'if [[ -n "$PROTON" ]]; then\n'
+        printf "    PATH=%q:\$PATH\n" "$afiInstallDir/bin"
+        printf '    export PATH\n'
         printf '    STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_COMPAT_CLIENT_INSTALL_PATH" \\\n'
         printf '    STEAM_COMPAT_DATA_PATH="$STEAM_COMPAT_DATA_PATH" \\\n'
         printf '    "$PROTON" run "$IDM" "$@"\n'
@@ -714,6 +721,7 @@ function installRun {
 
     stepRegister "dependencies" "" "installStepDependencies" ""
     stepRegister "downloads" "" "installStepDownloads" ""
+    stepRegister "python" "pythonProtonCheck" "pythonProtonPrepare" ""
     stepRegister "prefix" "" "installStepPrefix" ""
     stepRegister "winetricks" "" "installStepWinetricks" ""
     stepRegister "client" "" "installStepClient" ""
@@ -727,6 +735,7 @@ function installRun {
     stateManifestSet "prefix" "$winePfx"
     stateManifestSet "runtime" "${optRuntime:-wine}"
 
+    stepRun "python"
     stepRun "prefix"
     stepRun "winetricks"
     stepRun "client"

@@ -21,6 +21,9 @@ function statusRun {
     local manifestPrefix=""
     local manifestSteps=0
     local manifestUndo=0
+    local manifestPython=""
+    local manifestPythonInterpreter=""
+    local manifestPythonManaged=""
     local id
     local state
     local runtime
@@ -37,6 +40,9 @@ function statusRun {
         manifestPrefix="$(stateManifestGet prefix "$manifestPath")"
         manifestSteps="$(grep -c '^step\.' "$manifestPath" 2>/dev/null || true)"
         manifestUndo="$(grep -c '^undo\.' "$manifestPath" 2>/dev/null || true)"
+        manifestPython="$(stateManifestGet pythonVersion "$manifestPath")"
+        manifestPythonInterpreter="$(stateManifestGet pythonInterpreter "$manifestPath")"
+        manifestPythonManaged="$(stateManifestGet pythonManaged "$manifestPath")"
     fi
 
     if [[ -s "$afiRegistryFile" ]]; then
@@ -79,6 +85,9 @@ function statusRun {
         printf '"manifestState":"%s",' "$(jsonEscape "$manifestState")"
         printf '"manifestId":"%s",' "$(jsonEscape "$manifestId")"
         printf '"manifestPrefix":"%s",' "$(jsonEscape "$manifestPrefix")"
+        printf '"pythonVersion":"%s",' "$(jsonEscape "$manifestPython")"
+        printf '"pythonInterpreter":"%s",' "$(jsonEscape "$manifestPythonInterpreter")"
+        printf '"pythonManaged":"%s",' "$(jsonEscape "$manifestPythonManaged")"
         printf '"manifestSteps":%s,' "${manifestSteps:-0}"
         printf '"manifestUndoActions":%s,' "${manifestUndo:-0}"
         printf '"installations":[%s],' "$registryJson"
@@ -103,6 +112,11 @@ function statusRun {
         printf 'Manifest state: %s\n' "${manifestState:-unknown}"
         printf 'Install ID: %s\n' "${manifestId:-unknown}"
         printf 'Prefix: %s\n' "${manifestPrefix:-not recorded}"
+        if [[ -n "$manifestPython" ]]; then
+            printf 'Proton Python: %s (%s, %s)\n' \
+                "$manifestPython" "${manifestPythonManaged:-unknown}" \
+                "${manifestPythonInterpreter:-not recorded}"
+        fi
         printf 'Recorded steps: %s\n' "${manifestSteps:-0}"
         printf 'Recorded undo actions: %s\n' "${manifestUndo:-0}"
     fi
@@ -143,6 +157,7 @@ function doctorRun {
     local manifestRuntime=""
     local manifestPrefix=""
     local manifestProton=""
+    local manifestPython=""
     local issues=0
     local id
     local state
@@ -166,6 +181,7 @@ function doctorRun {
         manifestRuntime="$(stateManifestGet runtime "$manifestPath")"
         manifestPrefix="$(stateManifestGet prefix "$manifestPath")"
         manifestProton="$(stateManifestGet protonVersion "$manifestPath")"
+        manifestPython="$(stateManifestGet pythonInterpreter "$manifestPath")"
 
         if [[ "$manifestState" == "installed" ]]; then
             logSuccess "Manifest state is installed."
@@ -192,6 +208,16 @@ function doctorRun {
             proton)
                 doctorCheck "Proton runtime available" \
                     test -x "$afiRuntimeDir/${manifestProton:-$afiDefaultProtonVersion}/proton" \
+                    || issues=$((issues + 1))
+                if [[ -n "$manifestPython" ]] \
+                    && pythonInterpreterSupported "$manifestPython"; then
+                    logSuccess "Proton Python available: $manifestPython"
+                else
+                    logWarn "Proton Python is missing or older than $afiProtonPythonMinVersion."
+                    issues=$((issues + 1))
+                fi
+                doctorCheck "Proton Python shim available" \
+                    test -x "$afiInstallDir/bin/python3" \
                     || issues=$((issues + 1))
                 ;;
         esac

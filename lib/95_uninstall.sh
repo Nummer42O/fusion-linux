@@ -97,6 +97,64 @@ function uninstallRestoreFile {
     stateJournal "uninstall" "restored" "$path"
 }
 
+# Checks whether another registered installation still uses the given pyenv
+# Python version, so a shared interpreter is never removed.
+function uninstallPythonInUse {
+    local version="$1"
+    local id state runtime dir updatedAt
+    local manifest
+
+    [[ -n "$version" && -s "$afiRegistryFile" ]] || return 1
+
+    while IFS=$'\t' read -r id state runtime dir updatedAt; do
+        [[ -n "$id" && "$id" != "$uninstallId" && -n "$dir" ]] || continue
+        manifest="$dir/.installer/manifest"
+        [[ -f "$manifest" ]] || continue
+        [[ "$(stateManifestGet pythonVersion "$manifest")" == "$version" ]] \
+            && return 0
+    done <"$afiRegistryFile"
+
+    return 1
+}
+
+function uninstallRemovePyenvVersion {
+    local version="$1"
+    local root="$2"
+    local versionDir
+    local pyenvBin
+
+    ((optRemoveSystemChanges == 1)) || return 0
+    [[ -n "$version" && -n "$root" ]] || return 0
+
+    versionDir="$root/versions/$version"
+    [[ "$versionDir" == "$root/versions/"* ]] || return 0
+    [[ -d "$versionDir" ]] || return 0
+
+    if uninstallPythonInUse "$version"; then
+        logWarn "Keeping pyenv Python $version: another installation still uses it."
+        return 0
+    fi
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] remove pyenv Python $version from $root"
+        return 0
+    fi
+
+    pyenvBin="$(PYENV_ROOT="$root" pythonFindPyenv || true)"
+    if [[ -n "$pyenvBin" ]]; then
+        PYENV_ROOT="$root" "$pyenvBin" uninstall --force "$version" \
+            >/dev/null 2>&1 || true
+    fi
+
+    if [[ -d "$versionDir" ]]; then
+        rm -rf -- "$versionDir" \
+            || logWarn "Could not remove pyenv Python: $versionDir"
+    fi
+
+    summaryAddSystem "removed pyenv Python $version"
+    stateJournal "uninstall" "python-removed" "$versionDir"
+}
+
 function uninstallRemovePackages {
     local manager="$1"
     local packages="$2"
@@ -233,6 +291,9 @@ function uninstallApplyUndo {
                 else
                     logDebug "Skipping system file restore (use --remove-system-changes): $a"
                 fi
+                ;;
+            removePyenvVersion)
+                uninstallRemovePyenvVersion "$a" "$b"
                 ;;
             removePackages)
                 uninstallRemovePackages "$a" "$b"

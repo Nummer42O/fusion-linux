@@ -24,6 +24,8 @@ The installer is x86_64-only.
 - at least 10 GB free space in the installation filesystem
 - more space for Wine/Proton source trees and builds
 - a graphical session for running Fusion
+- for `--runtime proton` on Ubuntu 22.04: Python 3.12+; if the system interpreter
+  is older, `pyenv` must be installed and available in `PATH`
 
 ### Running
 
@@ -112,6 +114,28 @@ Runtime behaviour:
 - `--install-to-steam` only copies into an existing real
   `compatibilitytools.d`. The installer never creates a fake Steam directory.
 
+#### Proton Python
+
+The bundled `umu-protonfixes` requires Python 3.12+ (PEP 695 type aliases and
+`datetime.UTC`), while Ubuntu 22.04 ships Python 3.10. The installer:
+
+- uses the system `python3` when it is at least 3.12;
+- otherwise compiles the pinned CPython 3.12.16 with `pyenv`, which must already
+  be installed and in `PATH` (`$PYENV_ROOT/bin` and `~/.pyenv/bin` are also
+  probed). The apt build dependencies are installed as a separate, confirmed
+  package group;
+- writes `python3` and `python` shims to `$INSTALL_DIR/bin` that `exec` the
+  selected interpreter, and prepends only that directory to `PATH` while Proton
+  runs (prefix creation, launcher and identity-manager helper).
+
+The manifest records `pythonVersion`, `pythonInterpreter` and `pythonManaged`
+(`system` or `pyenv`); `status` and `doctor` report them. A version provisioned
+by the installer is recorded as an artifact and as an undo entry. It is removed
+by `uninstall --remove-system-changes` only when this installer created it and
+no other registered installation uses the same version. `--offline` cannot
+provision a missing interpreter because `python-build` downloads the source; its
+output is written to `$WORK_DIR/logs/python-build.log`.
+
 `--gpu` mapping: `nvidia` and `amd` select DXVK, `intel` selects OpenGL, and
 `auto` inspects PCI devices (falling back to OpenGL).
 
@@ -155,11 +179,12 @@ Examples:
 | `--purge` | Also remove the work copy of the installation manifest |
 | `--keep-prefix` | Preserve the Wine/Proton prefix while removing the rest |
 | `--remove-packages` | Apply recorded `removePackages` undo actions |
-| `--remove-system-changes` | Apply recorded system-file, repository, service, gsettings and architecture undo actions |
+| `--remove-system-changes` | Apply recorded system-file, repository, service, gsettings and architecture undo actions, and remove a Proton Python provisioned by this installer |
 
 Default behaviour removes the installation directory, recorded desktop entries,
-the `adskidmgr` MIME handler it installed and the registry entry. Package removal
-and system-file reversion are opt-in. The manifest is archived under
+the `adskidmgr` MIME handler it installed and the registry entry. Package removal,
+system-file reversion and removal of an installer-provisioned pyenv Python are
+opt-in. The manifest is archived under
 `$XDG_STATE_HOME/autodesk-fusion/uninstalled/<installId>.manifest`.
 
 `--dry-run` prints the installation, prefix and undo actions without changing
@@ -218,8 +243,9 @@ reported like any other unknown option.
 and the registry. `--json` emits the same data as JSON.
 
 `doctor` checks required commands, work-directory writability, manifest state,
-prefix/runtime presence and registry entries pointing to missing directories. It
-returns status 1 when issues are found.
+prefix/runtime presence, the recorded Proton Python and its shim, and registry
+entries pointing to missing directories. It returns status 1 when issues are
+found.
 
 `clean` removes work-root data only; it does not touch installation directories:
 
