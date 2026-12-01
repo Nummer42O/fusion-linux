@@ -455,3 +455,30 @@ Follow-ups:
 - [ ] Hybrid GPU detection currently takes the first `lspci` vendor (Intel before
       NVIDIA here) and therefore selects OpenGL; preferring DXVK when an
       NVIDIA/AMD device is present would use the dGPU.
+
+### Follow-up: the Service Utility is not always a crash
+
+After the bcp47langs fix Fusion still showed the Service Utility on some runs, and
+the new `last-launch.log` appeared to prove the same `NsTypes10` fault was back.
+Investigation on the Ideapad (2026-12-01 16:24) showed otherwise:
+
+- the bundle's "page fault" came from a **stale** `~/steam-0.log` (13:54): the
+  helper grepped the newest Proton log without checking its age;
+- no AppLog was written for the 16:19 attempt, and Fusion's main process had shut
+  down at "Application Ready" while a second Fusion process stayed alive as the
+  Service Utility;
+- with every process killed and one clean launch, Fusion again passed
+  `[ADP] Product Release ID: 2706` and showed "Initializing - Autodesk Fusion".
+
+Decision:
+
+- The launcher holds a `flock` on `logs/launcher.lock` and exits 6 with a message
+  when an instance is already running, instead of starting a second one.
+- The diagnostics helper only includes files newer than the launch start and says
+  explicitly when no AppLog was produced for that launch.
+- `bcp47langs` stays removed: it was a real, deterministic crash, but it is not
+  the only startup problem.
+
+Open: Fusion still parks at "Initializing" with `BaseAuth not initialized; cannot
+fetch access token`, and the identity service never starts (`IdServices.log` was
+last written at 14:51) — the sign-in handoff above is the remaining blocker.

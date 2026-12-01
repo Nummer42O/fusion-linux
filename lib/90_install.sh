@@ -722,42 +722,67 @@ set -uo pipefail
 
 exitCode="${1:-0}"
 exe="${2:-}"
+startedAt="${3:-}"
 logDir="'"$afiInstallDir"'/logs"
 bundle="$logDir/last-launch.log"
 appDir="${WINEPREFIX:-}/drive_c/users"
 
+startEpoch=0
+if [[ -n "$startedAt" ]]; then
+    startEpoch="$(date -d "$startedAt" +%s 2>/dev/null || echo 0)"
+fi
+
+# Logs from earlier runs must not be attributed to this launch.
+function newerThanStart {
+    local file="$1"
+
+    (( startEpoch == 0 )) && return 0
+    [[ "$(stat -c %Y "$file" 2>/dev/null || echo 0)" -ge "$startEpoch" ]]
+}
+
 {
-    printf "launched=%s\n" "$(date -Iseconds)"
+    printf "started=%s\n" "${startedAt:-unknown}"
+    printf "finished=%s\n" "$(date -Iseconds)"
     printf "exit=%s\n" "$exitCode"
     printf "exe=%s\n" "$exe"
     printf "prefix=%s\n" "${WINEPREFIX:-unknown}"
 
-    # Newest Fusion application log
+    # Newest Fusion application log of this launch
     appLog="$(ls -t "$appDir"/*/AppData/Local/Autodesk/Neutron\ Platform/logs/AppLogFile*.log 2>/dev/null | head -n1)"
-    if [[ -n "$appLog" && -f "$appLog" ]]; then
+    if [[ -n "$appLog" && -f "$appLog" ]] && newerThanStart "$appLog"; then
         printf "\n== %s (last 40 lines) ==\n" "$appLog"
         tail -n 40 "$appLog"
+    else
+        printf "\n== no Fusion AppLog written after this launch started ==\n"
+        printf "This usually means another Fusion instance was already running, or Fusion failed before logging.\n"
+        if [[ -n "$appLog" ]]; then
+            printf "Newest AppLog instead: %s (%s)\n" "$appLog" "$(stat -c %y "$appLog" 2>/dev/null)"
+        fi
     fi
 
     # Crash marker Fusion writes for a crashed run
     crashMarker="$(ls -t "$appDir"/*/AppData/Local/Autodesk/Neutron\ Platform/logs/AppLogFile*.md 2>/dev/null | head -n1)"
-    if [[ -n "$crashMarker" && -f "$crashMarker" ]]; then
+    if [[ -n "$crashMarker" && -f "$crashMarker" ]] && newerThanStart "$crashMarker"; then
         printf "\n== %s ==\n" "$crashMarker"
         cat "$crashMarker"
     fi
 
     # Proton log, only when PROTON_LOG=1 was used
     steamLog="$(ls -t "$HOME"/steam-*.log 2>/dev/null | head -n1)"
-    if [[ -n "$steamLog" && -f "$steamLog" ]]; then
+    if [[ -n "$steamLog" && -f "$steamLog" ]] && newerThanStart "$steamLog"; then
         printf "\n== %s (errors) ==\n" "$steamLog"
         grep -aE "err:|Unhandled exception|page fault|Backtrace" "$steamLog" 2>/dev/null | tail -n 40
+    else
+        printf "\n== no Proton log written after this launch started ==\n"
+        printf "Use PROTON_LOG=1 to capture one for the next attempt.\n"
     fi
 } >"$bundle" 2>/dev/null
 
 printf "Fusion exited with code %s\n" "$exitCode" >&2
-if [[ "$exitCode" == "5" ]]; then
-    printf "Note: 5 is STATUS_ACCESS_VIOLATION (0xC0000005) - Fusion crashed.\n" >&2
-fi
+case "$exitCode" in
+    5) printf "Note: 5 is STATUS_ACCESS_VIOLATION (0xC0000005) - Fusion crashed.\n" >&2 ;;
+    6) printf "Note: another Fusion instance was already running.\n" >&2 ;;
+esac
 printf "Diagnostics: %s\n" "$bundle" >&2
 exit 0
 '
@@ -801,6 +826,15 @@ function installWriteLauncher {
         printf '    echo "Fusion360.exe was not found in $WINEPREFIX" >&2\n'
         printf '    exit 1\n'
         printf 'fi\n\n'
+        printf 'if command -v flock >/dev/null 2>&1; then\n'
+        printf '    exec 8>%q\n' "$afiInstallDir/logs/launcher.lock"
+        printf '    if ! flock -n 8; then\n'
+        printf '        echo "Fusion is already starting or running from $WINEPREFIX." >&2\n'
+        printf '        echo "Close that instance (or wait for it) and start again." >&2\n'
+        printf '        exit 6\n'
+        printf '    fi\n'
+        printf 'fi\n\n'
+        printf 'startedAt="$(date -Iseconds)"\n'
         printf 'if [[ -n "$PROTON" ]]; then\n'
         printf "    PATH=%q:\$PATH\n" "$afiInstallDir/bin"
         printf '    export PATH\n'
@@ -811,7 +845,7 @@ function installWriteLauncher {
         printf '    "$WINE" "$LAUNCHER" || status=$?\n'
         printf 'fi\n\n'
         printf 'if ((status != 0)); then\n'
-        printf '    %q "$status" "$LAUNCHER" || true\n' "$diagnosticsScript"
+        printf '    %q "$status" "$LAUNCHER" "$startedAt" || true\n' "$diagnosticsScript"
         printf 'fi\n'
         printf 'exit "$status"\n'
     } >"$launcher"

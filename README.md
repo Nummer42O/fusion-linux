@@ -252,7 +252,16 @@ When Fusion exits non-zero, the launcher runs
 reported as `STATUS_ACCESS_VIOLATION`) and writes
 `$INSTALL_DIR/logs/last-launch.log` with the resolved `Fusion360.exe`, the newest
 `AppLogFile*.log`, any Fusion crash marker and the `err:`/`page fault` lines of
-`~/steam-*.log` when `PROTON_LOG=1` was used.
+`~/steam-*.log` when `PROTON_LOG=1` was used. Only files written after the launch
+started are included; when no AppLog appeared at all, the bundle says so — that
+usually means another instance was already running, or Fusion failed before it
+could log.
+
+The launcher is also single-instance: it takes a `flock` on
+`$INSTALL_DIR/logs/launcher.lock` and exits with code **6** plus a message
+instead of starting a second Fusion while one is active in the prefix. Starting a
+second instance next to a hung one makes Fusion show its Service Utility and exit
+5, which looks exactly like a crash.
 
 ### `uninstall`
 

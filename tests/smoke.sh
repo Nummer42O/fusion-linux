@@ -527,6 +527,53 @@ assertContains "$(cat "$diagInstall/logs/last-launch.log")" "exit=5" \
     "last-launch.log must record the exit code"
 pass "launcher diagnostics bundle"
 
+staleHome="$tmpDir/stale-home"
+mkdir -p "$staleHome"
+printf 'old proton log\nUnhandled exception: page fault\n' >"$staleHome/steam-0.log"
+touch -d '2 hours ago' "$staleHome/steam-0.log"
+staleOutput="$(HOME="$staleHome" WINEPREFIX="$tmpDir/stale-prefix" \
+    "$diagInstall/bin/autodesk_fusion_diagnostics.sh" 5 "/prefix/Fusion360.exe" \
+    "$(date -Iseconds)" 2>&1)"
+assertContains "$staleOutput" "Fusion exited with code 5" \
+    "the diagnostics helper must still report the exit code"
+assertContains "$(cat "$diagInstall/logs/last-launch.log")" \
+    "no Proton log written after this launch started" \
+    "the diagnostics bundle must not attribute stale Proton logs to a launch"
+pass "diagnostics ignore logs from earlier runs"
+
+launcherInstall="$tmpDir/launcher-install"
+mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/20_cli.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallDir="$launcherInstall"
+    afiInstallManifestFile=""
+    afiCurrentJournal=""
+    optDryRun=0
+    winePfx="$tmpDir/launcher-prefix"
+    wineBin="wine"
+    wineServerBin="wineserver"
+    wineUser="steamuser"
+    protonDirectory=""
+    protonPrefixDirectory="$tmpDir/launcher-prefix"
+    protonUmu=0
+    protonCommandPath=""
+    steamClientPath=""
+    uiInit
+    installWriteLauncher
+)
+launcherScript="$launcherInstall/bin/autodesk_fusion_launcher.sh"
+assertPresent "$launcherScript" "the launcher must be written"
+bash -n "$launcherScript" || fail "the generated launcher must be valid bash"
+assertContains "$(cat "$launcherScript")" "flock -n 8" \
+    "the launcher must guard against a second concurrent instance"
+assertContains "$(cat "$launcherScript")" '"$startedAt"' \
+    "the launcher must pass the start time to the diagnostics helper"
+pass "launcher single-instance guard"
+
 fixturePrefix="$installDir/wineprefixes/default"
 mkdir -p "$installDir/.installer" "$fixturePrefix" "$appsDir"
 printf 'payload\n' >"$installDir/created.txt"
