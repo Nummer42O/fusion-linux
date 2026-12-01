@@ -389,6 +389,65 @@ verifyStatus=0
     || fail "downloadVerify must fail when required downloads are incomplete"
 pass "download cache validation"
 
+linkTarget="$tmpDir/link-target"
+linkPrefix="$tmpDir/link-prefix"
+linkUserDir="$linkPrefix/drive_c/users/steamuser"
+mkdir -p "$linkTarget/DXVK" "$linkUserDir/Downloads"
+printf 'payload' >"$linkTarget/FusionClientInstaller.exe"
+printf 'reg\n' >"$linkTarget/DXVK/DXVK.reg"
+
+linkResult="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    ensureDir() { mkdir -p "$1"; }
+    logWarn() { :; }
+    stateRecordSystem() { :; }
+    die() { printf 'die: %s\n' "$1" >&2; exit 1; }
+    afiDownloadDir="$linkTarget"
+    wineDownloadsDir="$linkUserDir/Downloads"
+    optDryRun=0
+    installEnsureDownloadsLink
+    installEnsureDownloadsLink
+    printf 'target=%s\n' "$(readlink -- "$wineDownloadsDir")"
+    [[ -f "$wineDownloadsDir/FusionClientInstaller.exe" ]] \
+        && printf 'installer=visible\n'
+    [[ -f "$wineDownloadsDir/DXVK/DXVK.reg" ]] && printf 'dxvk=visible\n'
+)"
+assertContains "$linkResult" "target=$linkTarget" \
+    "the Downloads entry must link to the download cache"
+assertContains "$linkResult" "installer=visible" \
+    "the client installer must be visible through the Downloads link"
+assertContains "$linkResult" "dxvk=visible" \
+    "nested download files must be visible through the Downloads link"
+
+# winetricks sandbox replaces the link with a real directory
+rm -f "$linkUserDir/Downloads"
+mkdir -p "$linkUserDir/Downloads"
+printf 'leftover\n' >"$linkUserDir/Downloads/leftover.txt"
+backupResult="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    ensureDir() { mkdir -p "$1"; }
+    logWarn() { :; }
+    stateRecordSystem() { :; }
+    die() { printf 'die: %s\n' "$1" >&2; exit 1; }
+    afiDownloadDir="$linkTarget"
+    wineDownloadsDir="$linkUserDir/Downloads"
+    optDryRun=0
+    installEnsureDownloadsLink
+    printf 'target=%s\n' "$(readlink -- "$wineDownloadsDir")"
+    [[ -f "$wineDownloadsDir/FusionClientInstaller.exe" ]] \
+        && printf 'installer=visible\n'
+)"
+assertContains "$backupResult" "target=$linkTarget" \
+    "a real Downloads directory must be replaced by the cache link"
+assertContains "$backupResult" "installer=visible" \
+    "the cache link must expose the client installer after replacement"
+if ! compgen -G "$linkUserDir/Downloads.afi-backup-*" >/dev/null; then
+    fail "a non-empty Downloads directory must be moved aside, not deleted"
+fi
+pass "Downloads link survives the winetricks sandbox"
+
 fixturePrefix="$installDir/wineprefixes/default"
 mkdir -p "$installDir/.installer" "$fixturePrefix" "$appsDir"
 printf 'payload\n' >"$installDir/created.txt"

@@ -217,6 +217,15 @@ that fails, aborts the step with a message naming the log; dismissing the dialog
 and re-running `install` resumes at the same step. `logs/winetricks_dotnet.log`
 is the file to look at when a `.NET Framework 4.0` dialog appears.
 
+The `sandbox` verb runs winetricks' `isolate_home`, which replaces every symlink
+below `drive_c/users/<user>` that points into `$HOME` with a real, empty
+directory. The `Downloads` entry in the prefix is such a symlink, so the
+installer creates it **after** the winetricks groups, immediately before the
+WebView2, client and extension steps (each of those steps also re-asserts it).
+That way `C:\users\steamuser\Downloads` resolves to `$WORK_DIR/downloads`. A
+real `Downloads` directory that winetricks left behind is moved aside as
+`Downloads.afi-backup-<timestamp>` rather than deleted.
+
 ### `uninstall`
 
 ```bash
@@ -307,6 +316,27 @@ status 1 when issues are found.
 | `--cache` | `downloads/` |
 | `--logs` | `logs/`, `reports/`, `manifests/` |
 | `--all` | all of the above (default) |
+
+It never touches the installation itself: the prefix, Proton runtime, umu bundle
+and installed Fusion in `$INSTALL_DIR`, the umu Steam Runtime in
+`$XDG_DATA_HOME/umu` and the registry/journal in `$XDG_STATE_HOME/autodesk-fusion`
+are kept. The authoritative manifest is `$INSTALL_DIR/.installer/manifest`, so
+`clean --logs` does not break a later resume.
+
+Prefer the narrowest action when something is wrong:
+
+| Problem | Action |
+|---------|--------|
+| A download is missing or truncated | re-run `install`; the `downloads` step re-runs by itself. Delete a single file to re-fetch only that one |
+| Everything should be fetched again | `--refresh`, or `clean --cache` |
+| Prefix is broken or half-configured (e.g. a failed .NET install) | `install --reinstall-prefix`; downloads, runtimes and umu data are kept |
+| Free space or a forced Wine/Proton rebuild | `clean --artifacts` |
+| Work logs/reports should be reset | `clean --logs` |
+
+Avoid `clean --all` while diagnosing an install: it deletes
+`fusion-proton-build/` (the patched Proton archive and the recorded SteamRT
+image) and the work copies of the manifests, none of which is needed to recover
+from a download or prefix problem.
 
 ### Work directory and artifacts
 

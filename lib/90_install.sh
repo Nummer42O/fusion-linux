@@ -285,6 +285,48 @@ function installCopyFile {
     stateRecordFile "$action" "$dest"
 }
 
+# winetricks' sandbox verb (isolate_home) replaces every symlink below
+# drive_c/users/<user> that points into $HOME with a real directory. The link to
+# the download cache must therefore be (re)created after the winetricks runs,
+# not before them, or WebView2, the client installer and the registry imports
+# look at an empty directory.
+function installEnsureDownloadsLink {
+    local link="$wineDownloadsDir"
+    local target="$afiDownloadDir"
+    local backup
+
+    [[ -n "$link" && -n "$target" ]] \
+        || die "The Downloads link target is not configured." "$afiExitError"
+    ((optDryRun == 1)) && return 0
+
+    ensureDir "$(dirname -- "$link")"
+    ensureDir "$target"
+
+    if [[ -L "$link" ]]; then
+        [[ "$(readlink -- "$link")" == "$target" ]] && return 0
+        rm -f -- "$link"
+    elif [[ -e "$link" ]]; then
+        if [[ ! -d "$link" ]]; then
+            die "The prefix Downloads path is not a directory: $link" "$afiExitError"
+        fi
+        if [[ -n "$(ls -A -- "$link" 2>/dev/null)" ]]; then
+            backup="$link.afi-backup-$(date +%Y%m%d-%H%M%S)"
+            mv -- "$link" "$backup" \
+                || die "Could not move the prefix Downloads directory aside." \
+                    "$afiExitError"
+            logWarn "Moved the prefix Downloads directory to $backup"
+        else
+            rmdir -- "$link" \
+                || die "Could not replace the prefix Downloads directory: $link" \
+                    "$afiExitError"
+        fi
+    fi
+
+    ln -s -- "$target" "$link" \
+        || die "Could not link $link to $target" "$afiExitError"
+    stateRecordSystem "downloads" "linked $link"
+}
+
 function installStepPrefix {
     if ((optDryRun == 1)); then
         logInfo "[dry-run] would create or reuse the Wine prefix: $winePfx"
@@ -400,10 +442,6 @@ function installStepWinetricks {
     fi
 
     wineDownloadsDir="$winePfx/drive_c/users/$wineUser/Downloads"
-    ensureDir "$(dirname -- "$wineDownloadsDir")"
-    rm -rf -- "$wineDownloadsDir"
-    ln -s "$afiDownloadDir" "$wineDownloadsDir"
-    stateRecordSystem "downloads" "linked $wineDownloadsDir"
 
     export WINEPREFIX="$winePfx"
     export WINE="$wineBin"
@@ -424,6 +462,9 @@ function installStepWinetricks {
         vcrun2022 fontsmooth=rgb winhttp win10
     installWinetricksRun "$logDir/winetricks_cjkfonts_2.log" cjkfonts
     installWinetricksRun "$logDir/winetricks_win11.log" win11
+
+    # The sandbox verb removed the link; the installers below need it.
+    installEnsureDownloadsLink
 
     if ((protonUmu == 1)); then
         regFile="$wineDownloadsDir/autodesk_fusion_overrides.reg"
@@ -550,6 +591,7 @@ function installStepClient {
     fi
 
     downloadVerify
+    installEnsureDownloadsLink
 
     installer="$wineDownloadsDir/FusionClientInstaller.exe"
     [[ -f "$installer" ]] \
@@ -787,6 +829,9 @@ function installStepExtensions {
 
     [[ -n "$extensions" ]] || return 0
     [[ "$extensions" == "all" ]] && extensions="$afiAllExtensionNames"
+
+    installEnsureDownloadsLink
+
     IFS=',' read -r -a names <<<"$extensions"
 
     for name in "${names[@]}"; do

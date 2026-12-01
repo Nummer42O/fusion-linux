@@ -362,3 +362,37 @@ Follow-ups:
 - [ ] Confirm from `logs/winetricks_dotnet.log` whether `dotnet48` really
       succeeds inside the steamrt4 container, or only appears to (the .NET 4.0
       dialog suggests the 4.x installer may be aborting).
+
+### Decision: create the Downloads link after winetricks, not before
+
+The download validation added above paid off immediately: the client step's new
+directory listing proved `FusionClientInstaller.exe` was present in
+`build/downloads` all along, so the missing-file diagnosis was wrong. The real
+cause is the `sandbox` verb: it calls winetricks' `isolate_home`, which replaces
+every symlink below `drive_c/users/<user>` that points into `$HOME` with a real
+empty directory (winetricks `load_isolate_home`). The prefix `Downloads` entry is
+exactly such a symlink, and the installer created it *before* running winetricks,
+so `sandbox` destroyed it. `C:\users\steamuser\Downloads` then pointed at an
+empty directory: WebView2 timed out after 10 minutes and the client installer
+"was missing". `clean` would not have helped.
+
+Decision:
+
+- Add `installEnsureDownloadsLink`, which creates the link idempotently, detects
+  a foreign symlink or a real directory left behind by `sandbox`, removes an
+  empty directory (or moves a non-empty one to
+  `Downloads.afi-backup-<timestamp>`), and links to `$WORK_DIR/downloads`.
+- Call it after the last winetricks group, before the registry import, WebView2
+  and DXVK steps, and again at the start of the `client` and `extensions` steps
+  so a resumed run that skips winetricks still has a working link.
+- Keep the earlier download validation: it is what surfaced the evidence, and it
+  still protects against truncated 1.66 GB/294 MB downloads.
+
+Rejected:
+
+- Dropping the `sandbox` verb: it is part of the upstream recipe (removes Z: and
+  desktop integration). Re-creating the link afterwards is the smaller change.
+- Copying the installers into the prefix instead of linking: the Fusion installer
+  alone is 1.66 GB.
+- Running the registry import, WebView2 and client steps inside the winetricks
+  step before `sandbox`: they need the sandbox result.
