@@ -21,7 +21,7 @@ readonly afiDefaultWineVersion="11.1"
 readonly afiDefaultPythonVersion="3.12.16"
 readonly afiProtonPythonMinVersion="3.12"
 readonly afiDefaultUmuVersion="1.4.4"
-readonly afiLauncherVersion=2
+readonly afiLauncherVersion=3
 readonly afiWineToolsTimeoutSec=2400
 readonly afiSupportedUbuntuVersions=("22.04" "24.04")
 

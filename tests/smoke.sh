@@ -539,6 +539,9 @@ assertContains "$staleOutput" "Fusion exited with code 5" \
 assertContains "$(cat "$diagInstall/logs/last-launch.log")" \
     "no Proton log written after this launch started" \
     "the diagnostics bundle must not attribute stale Proton logs to a launch"
+assertContains "$(cat "$diagInstall/logs/last-launch.log")" \
+    "no Identity Services activity after this launch started" \
+    "the diagnostics bundle must report missing identity activity"
 pass "diagnostics ignore logs from earlier runs"
 
 launcherInstall="$tmpDir/launcher-install"
@@ -574,6 +577,8 @@ assertContains "$(cat "$launcherScript")" '"$startedAt"' \
     "the launcher must pass the start time to the diagnostics helper"
 assertContains "$(cat "$launcherScript")" "afi-launcher-version=" \
     "the launcher must carry a version marker so the install step can refresh it"
+assertContains "$(cat "$launcherScript")" "AFI_START_IDENTITY" \
+    "the launcher must support pre-starting the identity manager for the sign-in test"
 
 desktopCheckOutput="$(
     source "$baseDir/lib/00_meta.sh"

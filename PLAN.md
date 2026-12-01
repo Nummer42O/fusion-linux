@@ -485,3 +485,35 @@ Decision:
 Open: Fusion still parks at "Initializing" with `BaseAuth not initialized; cannot
 fetch access token`, and the identity service never starts (`IdServices.log` was
 last written at 14:51) — the sign-in handoff above is the remaining blocker.
+
+### Follow-up: the remaining blocker is the Autodesk Identity Manager
+
+Later runs on the Ideapad (2026-12-01 16:24–16:55) narrowed the state further:
+
+- The `NsTypes10` crash at "Application Ready" is **intermittent** even with a
+  clean prefix and `bcp47langs` absent (crashed at 16:52, survived at 16:53).
+  OpenGL and DXVK have both crashed *and* both survived, so the graphics driver is
+  not the discriminator. `winetricks win10` avoided the crash once but did not
+  change the stall, so `win11` stays the configured mode.
+- Killing Fusion/umu with SIGKILL repeatedly leaves the prefix's wineserver in a
+  state where Proton starts but the Windows process never launches; killing the
+  wineserver too restores normal behaviour.
+- Fusion stops after `performInitialization1` and the ADEXMTSV token messages and
+  never spawns `AdskIdentityManager.exe` (no `msedgewebview2`, no
+  `QtWebEngineProcess`, no new `IdServices.log` entries). Its only socket was a
+  CUPS connection; pointing CUPS at a dead port prevented the Windows process from
+  launching at all, so printer enumeration is not the cause.
+
+Decision:
+
+- Add an opt-in `AFI_START_IDENTITY=1` to the launcher: start
+  `AdskIdentityManager.exe` through the runtime first, wait five seconds, then
+  launch Fusion, logging to `logs/identity-manager.log`.
+- Record the `IdServices.log` tail, or its absence, in `last-launch.log`, and
+  point at `AFI_START_IDENTITY=1` when there was no identity activity.
+- Bump `afiLauncherVersion` to 3 so existing installs pick the change up on the
+  next `install`.
+
+To test: run the launcher with `AFI_START_IDENTITY=1` on the Ideapad and check
+whether Fusion passes "Initializing" and reaches sign-in; if the identity manager
+alone is not enough, compare `FusionLauncher.exe` with `Fusion360.exe`.

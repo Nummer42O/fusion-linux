@@ -776,6 +776,16 @@ function newerThanStart {
         printf "\n== no Proton log written after this launch started ==\n"
         printf "Use PROTON_LOG=1 to capture one for the next attempt.\n"
     fi
+
+    # Identity service activity of this launch
+    idLog="$(ls -t "$appDir"/*/AppData/Local/Autodesk/Identity\ Services/Log/IdServices.log 2>/dev/null | head -n1)"
+    if [[ -n "$idLog" && -f "$idLog" ]] && newerThanStart "$idLog"; then
+        printf "\n== %s (last 20 lines) ==\n" "$idLog"
+        tail -n 20 "$idLog"
+    else
+        printf "\n== no Identity Services activity after this launch started ==\n"
+        printf "Fusion may be waiting for the Autodesk Identity Manager; try AFI_START_IDENTITY=1.\n"
+    fi
 } >"$bundle" 2>/dev/null
 
 printf "Fusion exited with code %s\n" "$exitCode" >&2
@@ -836,6 +846,20 @@ function installWriteLauncher {
         printf '    fi\n'
         printf 'fi\n\n'
         printf 'startedAt="$(date -Iseconds)"\n'
+        printf 'if [[ "${AFI_START_IDENTITY:-0}" == "1" ]]; then\n'
+        printf '    idmExe="$(find "$WINEPREFIX" -path "*Autodesk Identity Manager/AdskIdentityManager.exe" -print -quit 2>/dev/null)"\n'
+        printf '    if [[ -n "$idmExe" ]]; then\n'
+        printf '        echo "Starting the Autodesk Identity Manager (AFI_START_IDENTITY=1) ..." >&2\n'
+        printf '        if [[ -n "$PROTON" ]]; then\n'
+        printf '            "$PROTON" run "$idmExe" >>%q 2>&1 &\n' "$afiInstallDir/logs/identity-manager.log"
+        printf '        else\n'
+        printf '            "$WINE" "$idmExe" >>%q 2>&1 &\n' "$afiInstallDir/logs/identity-manager.log"
+        printf '        fi\n'
+        printf '        sleep 5\n'
+        printf '    else\n'
+        printf '        echo "AdskIdentityManager.exe was not found; continuing without it." >&2\n'
+        printf '    fi\n'
+        printf 'fi\n\n'
         printf 'if [[ -n "$PROTON" ]]; then\n'
         printf "    PATH=%q:\$PATH\n" "$afiInstallDir/bin"
         printf '    export PATH\n'

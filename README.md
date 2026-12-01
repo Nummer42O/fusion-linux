@@ -263,6 +263,19 @@ instead of starting a second Fusion while one is active in the prefix. Starting 
 second instance next to a hung one makes Fusion show its Service Utility and exit
 5, which looks exactly like a crash.
 
+If Fusion stops at “Initializing - Autodesk Fusion” and the diagnostics bundle
+reports “no Identity Services activity”, the Autodesk Identity Manager was never
+started. The launcher can pre-start it (opt-in, currently an experiment):
+
+```bash
+AFI_START_IDENTITY=1 ~/.autodesk_fusion/bin/autodesk_fusion_launcher.sh
+```
+
+That starts `AdskIdentityManager.exe` through the runtime in the background,
+waits five seconds and then launches Fusion, logging to
+`logs/identity-manager.log`. `last-launch.log` records the
+`Identity Services/Log/IdServices.log` tail, or states that there was none.
+
 ### `uninstall`
 
 ```bash
