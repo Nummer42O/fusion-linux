@@ -332,6 +332,18 @@ assertContains "$doctorOutput" "Steam Runtime installed" \
     "doctor must report an installed Steam Runtime"
 pass "doctor reports the Proton container runtime"
 
+mkdir -p "$doctorInstall/protonprefix/pfx"
+printf '[Software\\\\Wine\\\\DllOverrides] 1234\n"bcp47langs"=""\n' \
+    >"$doctorInstall/protonprefix/pfx/user.reg"
+legacyDoctorOutput="$("$installer" doctor --dir "$doctorInstall" 2>&1 || true)"
+assertContains "$legacyDoctorOutput" "Legacy bcp47langs DLL override present" \
+    "doctor must flag the legacy bcp47langs override"
+rm -f "$doctorInstall/protonprefix/pfx/user.reg"
+cleanDoctorOutput="$("$installer" doctor --dir "$doctorInstall" 2>&1 || true)"
+assertContains "$cleanDoctorOutput" "No legacy bcp47langs override" \
+    "doctor must accept a prefix without the legacy override"
+pass "doctor reports the legacy bcp47langs override"
+
 downloadDirFixture="$tmpDir/downloads"
 mkdir -p "$downloadDirFixture"
 for name in winetricks FusionClientInstaller.exe \
@@ -447,6 +459,73 @@ if ! compgen -G "$linkUserDir/Downloads.afi-backup-*" >/dev/null; then
     fail "a non-empty Downloads directory must be moved aside, not deleted"
 fi
 pass "Downloads link survives the winetricks sandbox"
+
+overrideFile="$tmpDir/overrides.reg"
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    die() { printf 'die: %s\n' "$1" >&2; exit 1; }
+    installWriteProtonOverrides "$overrideFile"
+)
+assertPresent "$overrideFile" "the Proton override file must be written"
+assertContains "$(cat "$overrideFile")" "adpclientservice.exe" \
+    "the Proton override file must keep the client overrides"
+if grep -qi 'bcp47langs' "$overrideFile"; then
+    fail "the Proton override file must not disable bcp47langs (Fusion crashes with exit code 5)"
+fi
+pass "Proton overrides do not disable bcp47langs"
+
+legacyPrefix="$tmpDir/legacy-prefix"
+mkdir -p "$legacyPrefix"
+printf '[Software\\\\Wine\\\\DllOverrides] 1234\n"bcp47langs"=""\n' \
+    >"$legacyPrefix/user.reg"
+legacyFound=0
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    installLegacyBcp47Present "$legacyPrefix"
+) && legacyFound=1
+[[ "$legacyFound" -eq 1 ]] || fail "a legacy bcp47langs override must be detected"
+
+printf '[Software\\\\Wine\\\\DllOverrides] 1234\n"msvcp140"="native"\n' \
+    >"$legacyPrefix/user.reg"
+legacyFound=0
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    installLegacyBcp47Present "$legacyPrefix"
+) && legacyFound=1
+[[ "$legacyFound" -eq 0 ]] || fail "a clean user.reg must not report a legacy override"
+pass "legacy bcp47langs override detection"
+
+diagInstall="$tmpDir/diag-install"
+mkdir -p "$diagInstall/bin" "$diagInstall/logs"
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/20_cli.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallDir="$diagInstall"
+    afiInstallManifestFile=""
+    afiCurrentJournal=""
+    optDryRun=0
+    uiInit
+    installWriteDiagnostics
+)
+assertPresent "$diagInstall/bin/autodesk_fusion_diagnostics.sh" \
+    "the diagnostics helper must be installed"
+diagOutput="$(WINEPREFIX="$tmpDir/diag-prefix" \
+    "$diagInstall/bin/autodesk_fusion_diagnostics.sh" 5 "/prefix/Fusion360.exe" 2>&1)"
+assertContains "$diagOutput" "Fusion exited with code 5" \
+    "the diagnostics helper must report the exit code"
+assertContains "$diagOutput" "STATUS_ACCESS_VIOLATION" \
+    "the diagnostics helper must explain exit code 5"
+assertPresent "$diagInstall/logs/last-launch.log" \
+    "the diagnostics helper must write last-launch.log"
+assertContains "$(cat "$diagInstall/logs/last-launch.log")" "exit=5" \
+    "last-launch.log must record the exit code"
+pass "launcher diagnostics bundle"
 
 fixturePrefix="$installDir/wineprefixes/default"
 mkdir -p "$installDir/.installer" "$fixturePrefix" "$appsDir"

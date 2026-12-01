@@ -226,6 +226,34 @@ That way `C:\users\steamuser\Downloads` resolves to `$WORK_DIR/downloads`. A
 real `Downloads` directory that winetricks left behind is moved aside as
 `Downloads.afi-backup-<timestamp>` rather than deleted.
 
+#### Registry overrides and Fusion startup
+
+A separate `overrides` step applies the Wine DLL overrides and the X11 driver
+settings, and records `system.overrides=applied` in the manifest. It runs after
+`winetricks` and before the client installation, and its check re-runs it when
+the overrides are missing.
+
+The installer deliberately does **not** set the `bcp47langs` override. Upstream
+used `bcp47langs=""` as a Wine < 11 workaround, but an empty override *disables*
+the DLL, and Wine 11 implements `bcp47langs`. With it disabled, Fusion's
+language/region lookup returns null while the "Application Ready" task runs,
+which crashes `NsTypes10.dll` with `0xC0000005` — the launcher then exits with
+code **5** and Fusion shows its Service Utility. On a resumed `install` the
+override step deletes a leftover `bcp47langs` key, so existing prefixes are
+repaired automatically; `doctor` also reports it. To fix a prefix by hand:
+
+```bash
+~/.autodesk_fusion/bin/autodesk_fusion_umu.sh \
+    reg delete "HKCU\Software\Wine\DllOverrides" /v bcp47langs /f
+```
+
+When Fusion exits non-zero, the launcher runs
+`$INSTALL_DIR/bin/autodesk_fusion_diagnostics.sh`, prints the exit code (5 is
+reported as `STATUS_ACCESS_VIOLATION`) and writes
+`$INSTALL_DIR/logs/last-launch.log` with the resolved `Fusion360.exe`, the newest
+`AppLogFile*.log`, any Fusion crash marker and the `err:`/`page fault` lines of
+`~/steam-*.log` when `PROTON_LOG=1` was used.
+
 ### `uninstall`
 
 ```bash
@@ -305,8 +333,10 @@ and the registry. `--json` emits the same data as JSON.
 
 `doctor` checks required commands, work-directory writability, manifest state,
 prefix/runtime presence, the recorded Proton Python and its shim, the umu bundle
-and wrappers, and registry entries pointing to missing directories. It returns
-status 1 when issues are found.
+and wrappers, the Fusion client (`production/<hash>/Fusion360.exe`), the WebView2
+runtime, the configured Fusion graphics driver, a leftover `bcp47langs` override,
+and registry entries pointing to missing directories. It returns status 1 when
+issues are found.
 
 `clean` removes work-root data only; it does not touch installation directories:
 

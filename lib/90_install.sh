@@ -413,7 +413,6 @@ function installWriteProtonOverrides {
 "AdCefWebBrowser.exe"="builtin"
 "msvcp140"="native"
 "mfc140u"="native"
-"bcp47langs"=""
 
 [HKEY_CURRENT_USER\Software\Wine\X11 Driver]
 "Managed"="Y"
@@ -424,10 +423,93 @@ function installWriteProtonOverrides {
             "$afiExitError"
 }
 
+# The bcp47langs override was a Wine < 11 workaround. An empty DllOverride
+# disables the DLL, and Wine 11 implements bcp47langs: disabling it makes
+# Fusion's locale lookup return null while the "Application Ready" task runs,
+# which crashes NsTypes10.dll with 0xC0000005 (exit code 5). Existing
+# installations may still carry the key, so it is removed on resume.
+# shellcheck disable=SC2120  # doctor passes an explicit prefix
+function installLegacyBcp47Present {
+    local prefix="${1:-$winePfx}"
+    local regFile="$prefix/user.reg"
+
+    [[ -f "$regFile" ]] || return 1
+    grep -qF 'bcp47langs' "$regFile" 2>/dev/null
+}
+
+function installRemoveLegacyBcp47Override {
+    installLegacyBcp47Present || return 0
+
+    if ((protonUmu == 1)); then
+        "$umuRunPath" reg delete "HKCU\\Software\\Wine\\DllOverrides" \
+            /v bcp47langs /f >/dev/null 2>&1 || true
+    else
+        "$wineBin" reg delete "HKCU\\Software\\Wine\\DllOverrides" \
+            /v bcp47langs /f >/dev/null 2>&1 || true
+    fi
+
+    if installLegacyBcp47Present; then
+        logWarn "Could not remove the legacy bcp47langs override; Fusion may crash on startup."
+        summaryAddWarning "Legacy bcp47langs DLL override is still present."
+        return 1
+    fi
+
+    stateJournal "registry" "removed" "legacy bcp47langs override"
+    return 0
+}
+
+function installOverridesCheck {
+    [[ "$(stateManifestGet system.overrides)" == "applied" ]] || return 1
+    ! installLegacyBcp47Present
+}
+
+function installStepOverrides {
+    local logDir="$afiInstallDir/logs"
+    local regFile
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would apply the Fusion DLL overrides"
+        return 0
+    fi
+
+    # The registry import goes through the prefix Downloads link, which a
+    # resumed run may not have created yet (winetricks was skipped).
+    installEnsureDownloadsLink
+
+    export WINEPREFIX="$winePfx"
+    export WINE="$wineBin"
+    export WINESERVER="$wineServerBin"
+
+    if ((protonUmu == 1)); then
+        regFile="$wineDownloadsDir/autodesk_fusion_overrides.reg"
+        installWriteProtonOverrides "$regFile"
+        installRunLogged "$logDir/proton_registry.log" \
+            "$umuRunPath" reg import \
+            'C:\users\steamuser\Downloads\autodesk_fusion_overrides.reg'
+    else
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "adpclientservice.exe" /t REG_SZ /d native /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "AdCefWebBrowser.exe" /t REG_SZ /d builtin /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "msvcp140" /t REG_SZ /d native /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "mfc140u" /t REG_SZ /d native /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
+            /v "Managed" /t REG_SZ /d "Y" /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
+            /v "Decorated" /t REG_SZ /d "Y" /f
+    fi
+
+    installRemoveLegacyBcp47Override \
+        || summaryAddNote "Proton may crash until the bcp47langs override is removed."
+
+    stateRecordSystem "overrides" "applied"
+}
+
 function installStepWinetricks {
     local logDir="$afiInstallDir/logs"
     local pinnedDir
-    local regFile
 
     if ((optDryRun == 1)); then
         logInfo "[dry-run] would configure the Wine prefix with winetricks"
@@ -465,29 +547,6 @@ function installStepWinetricks {
 
     # The sandbox verb removed the link; the installers below need it.
     installEnsureDownloadsLink
-
-    if ((protonUmu == 1)); then
-        regFile="$wineDownloadsDir/autodesk_fusion_overrides.reg"
-        installWriteProtonOverrides "$regFile"
-        installRunLogged "$logDir/proton_registry.log" \
-            "$umuRunPath" reg import \
-            'C:\users\steamuser\Downloads\autodesk_fusion_overrides.reg'
-    else
-        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-            /v "adpclientservice.exe" /t REG_SZ /d native /f
-        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-            /v "AdCefWebBrowser.exe" /t REG_SZ /d builtin /f
-        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-            /v "msvcp140" /t REG_SZ /d native /f
-        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-            /v "mfc140u" /t REG_SZ /d native /f
-        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-            /v "bcp47langs" /t REG_SZ /d "" /f
-        "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
-            /v "Managed" /t REG_SZ /d "Y" /f
-        "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
-            /v "Decorated" /t REG_SZ /d "Y" /f
-    fi
 
     if ((protonUmu == 1)); then
         if ! timeout -k 5m 10m "$umuRunPath" \
@@ -648,9 +707,68 @@ function installWriteFile {
     stateRecordFile "$action" "$dest"
 }
 
+# Writes the helper the launcher calls when Fusion exits non-zero. It bundles the
+# Fusion-side logs so a crash can be diagnosed from one file instead of a hunt
+# through the prefix.
+function installWriteDiagnostics {
+    local script="$afiInstallDir/bin/autodesk_fusion_diagnostics.sh"
+    local content
+
+    content='#!/usr/bin/env bash
+#
+# Bundles the Fusion-side diagnostics of the last launch.
+#
+set -uo pipefail
+
+exitCode="${1:-0}"
+exe="${2:-}"
+logDir="'"$afiInstallDir"'/logs"
+bundle="$logDir/last-launch.log"
+appDir="${WINEPREFIX:-}/drive_c/users"
+
+{
+    printf "launched=%s\n" "$(date -Iseconds)"
+    printf "exit=%s\n" "$exitCode"
+    printf "exe=%s\n" "$exe"
+    printf "prefix=%s\n" "${WINEPREFIX:-unknown}"
+
+    # Newest Fusion application log
+    appLog="$(ls -t "$appDir"/*/AppData/Local/Autodesk/Neutron\ Platform/logs/AppLogFile*.log 2>/dev/null | head -n1)"
+    if [[ -n "$appLog" && -f "$appLog" ]]; then
+        printf "\n== %s (last 40 lines) ==\n" "$appLog"
+        tail -n 40 "$appLog"
+    fi
+
+    # Crash marker Fusion writes for a crashed run
+    crashMarker="$(ls -t "$appDir"/*/AppData/Local/Autodesk/Neutron\ Platform/logs/AppLogFile*.md 2>/dev/null | head -n1)"
+    if [[ -n "$crashMarker" && -f "$crashMarker" ]]; then
+        printf "\n== %s ==\n" "$crashMarker"
+        cat "$crashMarker"
+    fi
+
+    # Proton log, only when PROTON_LOG=1 was used
+    steamLog="$(ls -t "$HOME"/steam-*.log 2>/dev/null | head -n1)"
+    if [[ -n "$steamLog" && -f "$steamLog" ]]; then
+        printf "\n== %s (errors) ==\n" "$steamLog"
+        grep -aE "err:|Unhandled exception|page fault|Backtrace" "$steamLog" 2>/dev/null | tail -n 40
+    fi
+} >"$bundle" 2>/dev/null
+
+printf "Fusion exited with code %s\n" "$exitCode" >&2
+if [[ "$exitCode" == "5" ]]; then
+    printf "Note: 5 is STATUS_ACCESS_VIOLATION (0xC0000005) - Fusion crashed.\n" >&2
+fi
+printf "Diagnostics: %s\n" "$bundle" >&2
+exit 0
+'
+
+    installWriteFile "$script" 0755 "$content"
+}
+
 function installWriteLauncher {
     local launcher="$afiInstallDir/bin/autodesk_fusion_launcher.sh"
     local idmLauncher="$afiInstallDir/bin/autodesk_fusion_idm.sh"
+    local diagnosticsScript="$afiInstallDir/bin/autodesk_fusion_diagnostics.sh"
     local action="created"
     local idmAction="created"
     local protonLauncherCommand=""
@@ -665,6 +783,7 @@ function installWriteLauncher {
     [[ -e "$idmLauncher" ]] && idmAction="modified"
 
     ensureDir "$afiInstallDir/bin"
+    installWriteDiagnostics
     {
         printf '#!/usr/bin/env bash\n'
         printf 'set -euo pipefail\n\n'
@@ -677,6 +796,7 @@ function installWriteLauncher {
         printf 'USER=%q\n' "$wineUser"
         printf 'export USER\n\n'
         printf 'LAUNCHER="$(find "$WINEPREFIX" -name Fusion360.exe -printf "%%T+ %%p\\n" | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'
+        printf 'status=0\n'
         printf 'if [[ -z "$LAUNCHER" ]]; then\n'
         printf '    echo "Fusion360.exe was not found in $WINEPREFIX" >&2\n'
         printf '    exit 1\n'
@@ -686,10 +806,14 @@ function installWriteLauncher {
         printf '    export PATH\n'
         printf '    STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_COMPAT_CLIENT_INSTALL_PATH" \\\n'
         printf '    STEAM_COMPAT_DATA_PATH="$STEAM_COMPAT_DATA_PATH" \\\n'
-        printf '    "$PROTON" run "$LAUNCHER"\n'
+        printf '    "$PROTON" run "$LAUNCHER" || status=$?\n'
         printf 'else\n'
-        printf '    "$WINE" "$LAUNCHER"\n'
+        printf '    "$WINE" "$LAUNCHER" || status=$?\n'
+        printf 'fi\n\n'
+        printf 'if ((status != 0)); then\n'
+        printf '    %q "$status" "$LAUNCHER" || true\n' "$diagnosticsScript"
         printf 'fi\n'
+        printf 'exit "$status"\n'
     } >"$launcher"
     chmod 0755 "$launcher"
     stateRecordFile "$action" "$launcher"
@@ -722,6 +846,14 @@ function installWriteLauncher {
     } >"$idmLauncher"
     chmod 0755 "$idmLauncher"
     stateRecordFile "$idmAction" "$idmLauncher"
+}
+
+function installDesktopCheck {
+    local launcher="$afiInstallDir/bin/autodesk_fusion_launcher.sh"
+    local diagnostics="$afiInstallDir/bin/autodesk_fusion_diagnostics.sh"
+
+    [[ -x "$launcher" && -x "$diagnostics" ]] || return 1
+    grep -qF 'autodesk_fusion_diagnostics.sh' "$launcher" 2>/dev/null
 }
 
 function installStepDesktop {
@@ -867,9 +999,10 @@ function installRun {
     stepRegister "umu" "umuProtonCheck" "umuProtonPrepare" ""
     stepRegister "prefix" "" "installStepPrefix" ""
     stepRegister "winetricks" "" "installStepWinetricks" ""
+    stepRegister "overrides" "installOverridesCheck" "installStepOverrides" ""
     stepRegister "client" "" "installStepClient" ""
     stepRegister "extensions" "" "installStepExtensions" ""
-    stepRegister "desktop" "" "installStepDesktop" ""
+    stepRegister "desktop" "installDesktopCheck" "installStepDesktop" ""
 
     stepRun "dependencies"
     stepRun "downloads"
@@ -882,6 +1015,7 @@ function installRun {
     stepRun "umu"
     stepRun "prefix"
     stepRun "winetricks"
+    stepRun "overrides"
     stepRun "client"
     stepRun "extensions"
     stepRun "desktop"

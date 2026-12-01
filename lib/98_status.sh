@@ -183,6 +183,11 @@ function doctorRun {
     local protonAppid=""
     local protonVariant=""
     local protonRuntimeDir=""
+    local fusionProduction=""
+    local fusionExe=""
+    local fusionOptions=""
+    local fusionDriver=""
+    local fusionWebView=""
     local issues=0
     local id
     local state
@@ -290,6 +295,52 @@ function doctorRun {
                 fi
                 ;;
         esac
+
+        if [[ -n "$manifestPrefix" && -d "$manifestPrefix" ]]; then
+            fusionProduction="$manifestPrefix/drive_c/Program Files/Autodesk/webdeploy/production"
+            if [[ -d "$fusionProduction" ]]; then
+                fusionExe="$(find "$fusionProduction" -maxdepth 2 -name 'Fusion360.exe' \
+                    -printf '%T+ %p\n' 2>/dev/null | sort -r | head -n1 \
+                    | sed -r 's/^[^ ]+ //' || true)"
+                if [[ -n "$fusionExe" ]]; then
+                    logSuccess "Fusion client present: $fusionExe"
+                else
+                    logWarn "Fusion360.exe is missing below $fusionProduction"
+                    issues=$((issues + 1))
+                fi
+            else
+                logWarn "Fusion production directory is missing: $fusionProduction"
+                issues=$((issues + 1))
+            fi
+
+            fusionOptions="$(find "$manifestPrefix/drive_c/users" -maxdepth 6 \
+                -path '*Autodesk/Neutron Platform/Options/NMachineSpecificOptions.xml' \
+                2>/dev/null | head -n1 || true)"
+            if [[ -n "$fusionOptions" ]] && command -v iconv >/dev/null 2>&1; then
+                fusionDriver="$(iconv -f UTF-16 -t UTF-8 "$fusionOptions" 2>/dev/null \
+                    | sed -n 's/.*driverOptionId[^V]*Value="\([^"]*\)".*/\1/p' \
+                    | head -n1)"
+                if [[ -n "$fusionDriver" ]]; then
+                    logInfo "Fusion graphics driver: $fusionDriver"
+                fi
+            fi
+
+            fusionWebView="$(find "$manifestPrefix/drive_c" -name 'msedgewebview2.exe' \
+                -print -quit 2>/dev/null || true)"
+            if [[ -n "$fusionWebView" ]]; then
+                logSuccess "WebView2 runtime present"
+            else
+                logWarn "WebView2 runtime is not installed in the prefix"
+                issues=$((issues + 1))
+            fi
+
+            if installLegacyBcp47Present "$manifestPrefix"; then
+                logWarn "Legacy bcp47langs DLL override present; Fusion crashes with exit code 5 (NsTypes10)."
+                issues=$((issues + 1))
+            else
+                logSuccess "No legacy bcp47langs override"
+            fi
+        fi
     else
         logWarn "No manifest in the selected installation directory."
         issues=$((issues + 1))

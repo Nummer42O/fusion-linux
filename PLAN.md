@@ -396,3 +396,62 @@ Rejected:
   alone is 1.66 GB.
 - Running the registry import, WebView2 and client steps inside the winetricks
   step before `sandbox`: they need the sandbox result.
+
+### Decision: do not disable bcp47langs on Wine 11
+
+Fusion installed correctly and the launcher started it, but it exited with code
+5 right after the splash. The Proton log showed `Unhandled page fault on read
+access to 0x000000F0` inside `NsTypes10.dll` (0xC0000005, which the shell sees as
+exit 5), and Fusion's own crash marker recorded the startup chain
+`Startup Fusion360::main → Application UI Ready → Modeling Ready → Application
+Ready`. Fusion's Service Utility then offered "Repair" with "Launch Fusion"
+greyed out.
+
+The upstream `bcp47langs=""` override was the cause. An empty DllOverride
+*disables* the DLL; upstream added it as a Wine < 11 workaround and notes that
+Wine ≥ 11 no longer needs it, but this project requires Wine 11.1/Proton 11
+everywhere, so disabling it leaves Fusion's language/region lookup returning null
+while the "Application Ready" task runs.
+
+Verification on the Ideapad (Ubuntu 22.04, Intel iGPU + NVIDIA RTX 3050 Ti,
+GE-Proton11-Fusion via umu/steamrt4):
+
+| Test | Graphics | `bcp47langs` | Result |
+|------|----------|--------------|--------|
+| A | DXVK (`VirtualDeviceDx11`) | override present | crash, exit 5 |
+| B | DXVK | removed | no crash, reaches `[ADP] Product Release ID: 2706` |
+| C | OpenGL (`VirtualDeviceGLCore`) | removed | no crash, same progress |
+
+So the graphics mode was not involved: graphics has been restored to OpenGL and
+the crash still disappears once the override is gone.
+
+Decision:
+
+- Remove `bcp47langs` from `installWriteProtonOverrides` (the `.reg` import) and
+  from the `REG ADD` list used for `wine`/`wine-fix`.
+- Move all DLL overrides into their own `overrides` step (`installStepOverrides`,
+  check `installOverridesCheck`, `system.overrides=applied`) between `winetricks`
+  and `client`. The step deletes a leftover `bcp47langs` key, so a resumed
+  `install` repairs existing prefixes; `doctor` reports a legacy key and the
+  Fusion-side state (client, WebView2, graphics driver).
+- Add `autodesk_fusion_diagnostics.sh`: the generated launcher captures Fusion's
+  exit code, explains 5 as `STATUS_ACCESS_VIOLATION` and writes
+  `logs/last-launch.log` with the AppLog, crash marker and Proton errors.
+
+Rejected:
+
+- Keeping the override for `wine`/`wine-fix`: both require Wine 11+, so the
+  workaround cannot help and only breaks Fusion.
+- Switching to DXVK as the fix: measured above, it changes nothing.
+- Patching Fusion's `Qt6WebEngineCore.dll` (upstream option in this area): our
+  installer never replaces it, and the crash is in `NsTypes10.dll`.
+
+Follow-ups:
+
+- [ ] Fusion now stops at "Initializing" with `BaseAuth not initialized; cannot
+      fetch access token` — the known sign-in handoff issue (upstream #512/#554).
+      Upstream's workaround runs `AdskIdentityManager.exe "<retry link>"` inside
+      the prefix; the container-to-host browser handoff still needs a solution.
+- [ ] Hybrid GPU detection currently takes the first `lspci` vendor (Intel before
+      NVIDIA here) and therefore selects OpenGL; preferring DXVK when an
+      NVIDIA/AMD device is present would use the dGPU.
