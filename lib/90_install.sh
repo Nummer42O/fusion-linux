@@ -318,8 +318,7 @@ function installStepPrefix {
         if ! "$umuRunPath" wineboot -u; then
             die "Could not initialise the Proton prefix with umu-launcher." \
                 "$afiExitError" \
-                "The Steam Runtime is downloaded on first use; check the network connection." \
-                "Re-run with UMU_LOG=debug for launcher details."
+                "The Steam Runtime is downloaded on first use; check the network connection, then re-run with UMU_LOG=debug for launcher details."
         fi
         stateRecordSystem "prefix" "$winePfx"
         return 0
@@ -345,13 +344,20 @@ function installRunLogged {
 function installWinetricksRun {
     local log="$1"
     shift
+    local -a command
 
     if ((protonUmu == 1)); then
-        installRunLogged "$log" "$umuRunPath" winetricks "$@"
-        return 0
+        command=(timeout -k 2m "$afiWineToolsTimeoutSec" \
+            "$umuRunPath" winetricks "$@")
+    else
+        command=(timeout -k 2m "$afiWineToolsTimeoutSec" \
+            "$winetricksBin" -q "$@")
     fi
 
-    installRunLogged "$log" "$winetricksBin" -q "$@"
+    if ! "${command[@]}" >>"$log" 2>&1; then
+        die "winetricks failed: $*" "$afiExitError" \
+            "See $log. If a Windows dialog is open in the prefix, dismiss it and re-run; the step resumes."
+    fi
 }
 
 function installWriteProtonOverrides {
@@ -386,6 +392,8 @@ function installStepWinetricks {
         return 0
     fi
 
+    downloadVerify
+
     if ((protonUmu == 0)); then
         winetricksBin="$afiInstallDir/bin/winetricks"
         installCopyFile "$afiDownloadDir/winetricks" "$winetricksBin" 0755
@@ -404,9 +412,15 @@ function installStepWinetricks {
     logInfo "Applying the winetricks sandbox..."
     installWinetricksRun "$logDir/winetricks_sandbox.log" sandbox
 
+    # .NET 2.0 is required by the .NET 4.x installers (wine bug 41727) and its
+    # dialogs are the slowest part of the prefix setup, so it runs as its own
+    # group with its own log and timeout.
+    logInfo "Installing .NET components (this can take a while)..."
+    installWinetricksRun "$logDir/winetricks_dotnet.log" dotnet20 dotnet48
+
     logInfo "Installing Windows components (this can take a while)..."
     installWinetricksRun "$logDir/winetricks_components.log" \
-        atmlib gdiplus corefonts cjkfonts dotnet20 dotnet48 msxml4 msxml6 \
+        atmlib gdiplus corefonts cjkfonts msxml4 msxml6 \
         vcrun2022 fontsmooth=rgb winhttp win10
     installWinetricksRun "$logDir/winetricks_cjkfonts_2.log" cjkfonts
     installWinetricksRun "$logDir/winetricks_win11.log" win11
@@ -535,9 +549,12 @@ function installStepClient {
         return 0
     fi
 
+    downloadVerify
+
     installer="$wineDownloadsDir/FusionClientInstaller.exe"
     [[ -f "$installer" ]] \
-        || die "Fusion client installer is missing: $installer" "$afiExitError"
+        || die "Fusion client installer is missing: $installer" "$afiExitError" \
+            "Download directory $afiDownloadDir contains: $(ls -A "$afiDownloadDir" 2>/dev/null | tr '\n' ' ')"
 
     logInfo "Installing the Autodesk Fusion client..."
     if ((protonUmu == 1)); then
@@ -800,7 +817,7 @@ function installRun {
     installResolveGpu
 
     stepRegister "dependencies" "" "installStepDependencies" ""
-    stepRegister "downloads" "" "installStepDownloads" ""
+    stepRegister "downloads" "downloadCheck" "installStepDownloads" ""
     stepRegister "python" "pythonProtonCheck" "pythonProtonPrepare" ""
     stepRegister "umu" "umuProtonCheck" "umuProtonPrepare" ""
     stepRegister "prefix" "" "installStepPrefix" ""

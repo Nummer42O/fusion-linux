@@ -198,6 +198,25 @@ Examples:
 ./autodesk_fusion_installer_x86-64.sh install --extensions all --with-spacenavd
 ```
 
+#### Windows components and dialogs
+
+The prefix is configured with `winetricks` in groups, each with its own log and a
+40-minute timeout (`afiWineToolsTimeoutSec`):
+
+| Group | Log | Verbs |
+|-------|-----|-------|
+| sandbox | `logs/winetricks_sandbox.log` | `sandbox` |
+| .NET | `logs/winetricks_dotnet.log` | `dotnet20 dotnet48` |
+| components | `logs/winetricks_components.log` | `atmlib gdiplus corefonts cjkfonts msxml4 msxml6 vcrun2022 fontsmooth=rgb winhttp win10` |
+| follow-ups | `logs/winetricks_cjkfonts_2.log`, `logs/winetricks_win11.log` | `cjkfonts`, `win11` |
+
+`dotnet20` is installed before `dotnet48` because the .NET 4.x installers need it
+(wine bug 41727). The Microsoft installers inside the prefix can still open their
+own windows, and some of them wait for a click. A group that hits the timeout, or
+that fails, aborts the step with a message naming the log; dismissing the dialog
+and re-running `install` resumes at the same step. `logs/winetricks_dotnet.log`
+is the file to look at when a `.NET Framework 4.0` dialog appears.
+
 ### `uninstall`
 
 ```bash
@@ -338,6 +357,24 @@ but does not write a new report into the directory it just cleaned.
 Artifact URLs are currently rolling. `downloadFetch` supports an optional
 expected SHA-256 argument, but the standard artifact calls currently pass none.
 The actual hash of every downloaded file is recorded in its `.meta` sidecar.
+
+Without a pinned hash, completeness is validated against the server: `curl
+--head` reports the final `Content-Length`, and a cached file whose size differs
+is downloaded again instead of being reused. The same comparison runs directly
+after a download, so a truncated transfer fails immediately rather than in a
+later step. Servers that do not report a size (chunked responses, rejected
+`HEAD`) are skipped, and `--offline` never queries the server.
+
+The files consumed by every wine/Proton installation
+(`winetricks`, `FusionClientInstaller.exe`,
+`MicrosoftEdgeWebView2RuntimeInstallerX64.exe`, `siappdll.dll`,
+`autodesk_fusion.svg`) are listed in `afiRequiredDownloads` in
+`lib/60_download.sh`. The `downloads` step uses `downloadCheck`, so a resumed run
+re-runs it when one of them is missing or truncated — for example after `clean`
+or when the work directory was wiped. The `winetricks` and `client` steps call
+`downloadVerify` first and fail within seconds instead of after a long prefix
+setup. The Fusion installer alone is about 1.6 GB and the WebView2 runtime about
+294 MB, so a partially populated cache is easy to spot this way.
 
 To pin a file, add the expected hash as the fourth argument to its
 `downloadFetch` call in `lib/60_download.sh`, for example:

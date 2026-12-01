@@ -318,3 +318,47 @@ Rejected:
   reporting it, and would diverge from what `--install-to-steam` copies.
 - Setting `RUNTIMEPATH`/`UMU_NO_PROTON` to force a runtime: umu only honours
   those when `PROTONPATH` is unset, which would drop this specific Proton build.
+
+### Decision: treat the download cache as unverified state
+
+After the container fix the prefix step succeeded in 54s, then the run needed 20
+minutes of winetricks and finally failed with
+`Fusion client installer is missing`. The `downloads` step had been skipped
+because the manifest recorded it as done, while the work directory no longer held
+the files. The cache also had no completeness check at all: the Fusion installer
+is 1.66 GB and WebView2 294 MB (`Content-Length` from the servers), and the
+earlier "downloads ok (14s)" could never have fetched them; a truncated file
+would have been reused silently because no checksum is pinned.
+
+Decision:
+
+- Record the required download set (`afiRequiredDownloads`) and add
+  `downloadCheck` as the check function of the `downloads` step, so a resumed run
+  re-runs the step when a file is missing or its size no longer matches the
+  `.meta` sidecar.
+- Validate completeness against the server when no SHA-256 is pinned: compare the
+  final `Content-Length` of a `HEAD` request with the cached file, and with the
+  file right after downloading. Skip the check when the server reports no size
+  and never query it with `--offline`.
+- Call `downloadVerify` at the start of the `winetricks` and `client` steps so a
+  broken cache fails in seconds instead of after the prefix work, and include the
+  directory listing in the client error.
+- Split the winetricks verbs into sandbox / `.NET` / components / follow-up
+  groups, each with its own log and a 40-minute timeout. The verb list matches
+  upstream; `dotnet20` before `dotnet48` is required by wine bug 41727. A timeout
+  or failure now reports the log file and mentions that a Windows dialog may be
+  waiting, instead of only `Command failed`.
+
+Rejected:
+
+- Pinning hashes for the Autodesk and Microsoft artifacts: the URLs are rolling,
+  so a pinned hash would break on every upstream update. Size comparison catches
+  truncation, and `.meta` still records the real hash for reference.
+- Running winetricks verbs without a timeout: a modal dialog stalled the step for
+  20+ minutes with no feedback.
+
+Follow-ups:
+
+- [ ] Confirm from `logs/winetricks_dotnet.log` whether `dotnet48` really
+      succeeds inside the steamrt4 container, or only appears to (the .NET 4.0
+      dialog suggests the 4.x installer may be aborting).

@@ -332,6 +332,63 @@ assertContains "$doctorOutput" "Steam Runtime installed" \
     "doctor must report an installed Steam Runtime"
 pass "doctor reports the Proton container runtime"
 
+downloadDirFixture="$tmpDir/downloads"
+mkdir -p "$downloadDirFixture"
+for name in winetricks FusionClientInstaller.exe \
+    MicrosoftEdgeWebView2RuntimeInstallerX64.exe siappdll.dll autodesk_fusion.svg; do
+    printf 'payload' >"$downloadDirFixture/$name"
+    printf 'size=7\n' >"$downloadDirFixture/$name.meta"
+done
+
+completeOutput="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/60_download.sh"
+    afiDownloadDir="$downloadDirFixture"
+    optOffline=1
+    optDryRun=0
+    downloadCheck && printf 'complete'
+)"
+[[ "$completeOutput" == "complete" ]] \
+    || fail "an intact download cache must satisfy downloadCheck"
+
+rm -f "$downloadDirFixture/FusionClientInstaller.exe"
+missingOutput="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/60_download.sh"
+    afiDownloadDir="$downloadDirFixture"
+    optOffline=1
+    optDryRun=0
+    downloadMissingFiles
+)"
+assertContains "$missingOutput" "FusionClientInstaller.exe" \
+    "a missing download must be reported"
+
+truncatedOutput="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/60_download.sh"
+    afiDownloadDir="$downloadDirFixture"
+    optOffline=1
+    optDryRun=0
+    printf 'payload' >"$afiDownloadDir/winetricks"
+    printf 'size=999999\n' >"$afiDownloadDir/winetricks.meta"
+    downloadMissingFiles
+)"
+assertContains "$truncatedOutput" "winetricks" \
+    "a truncated download must be reported"
+
+verifyStatus=0
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/60_download.sh"
+    afiDownloadDir="$downloadDirFixture"
+    optOffline=1
+    optDryRun=0
+    downloadVerify
+) >/dev/null 2>&1 || verifyStatus=$?
+[[ "$verifyStatus" -ne 0 ]] \
+    || fail "downloadVerify must fail when required downloads are incomplete"
+pass "download cache validation"
+
 fixturePrefix="$installDir/wineprefixes/default"
 mkdir -p "$installDir/.installer" "$fixturePrefix" "$appsDir"
 printf 'payload\n' >"$installDir/created.txt"

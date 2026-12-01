@@ -253,8 +253,7 @@ function umuProtonPrepare {
     # loader is used and the build fails when the host glibc is too old.
     if ! umuResolveContainerRuntime; then
         die "Proton cannot be containerised with umu-launcher." "$afiExitError" \
-            "Missing or unknown require_tool_appid in $protonDirectory/toolmanifest.vdf." \
-            "Without it umu runs Proton on the host, which fails when the host glibc is older than the Proton build requires."
+            "Missing or unknown require_tool_appid in $protonDirectory/toolmanifest.vdf; without it umu runs Proton on the host loader instead of the Steam Runtime."
     fi
 
     if ! umuUserNamespacesAvailable; then

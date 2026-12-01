@@ -24,6 +24,84 @@ function downloadHash {
     sha256sum -- "$1" 2>/dev/null | awk '{ print $1 }'
 }
 
+# Files every Proton/wine-fix installation consumes. A resumed run must verify
+# them instead of trusting the recorded step state, because the work directory
+# can be cleaned or rebuilt between runs.
+readonly afiRequiredDownloads=(
+    "winetricks"
+    "FusionClientInstaller.exe"
+    "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+    "siappdll.dll"
+    "autodesk_fusion.svg"
+)
+
+# Asks the server for the final transfer size. Returns nothing when the server
+# does not report one (chunked responses, HEAD rejected) so callers can skip the
+# comparison instead of failing on missing information.
+function downloadRemoteSize {
+    local url="$1"
+
+    ((optOffline == 1)) && return 0
+
+    curl --silent --show-error --fail --location --head --max-time 25 \
+        --retry 1 --retry-delay 1 -- "$url" 2>/dev/null \
+        | tr -d '\r' \
+        | awk 'tolower($1) == "content-length:" { size = $2 } END { if (size != "") print size }'
+}
+
+function downloadFileSize {
+    stat -c '%s' "$1" 2>/dev/null || printf '0'
+}
+
+# A cached file is trusted only when it has content and still matches the size
+# recorded when it was fetched.
+function downloadFileIntact {
+    local name="$1"
+    local destDir="${2:-$afiDownloadDir}"
+    local file="$destDir/$name"
+    local actual
+    local recorded
+
+    [[ -s "$file" ]] || return 1
+
+    actual="$(downloadFileSize "$file")"
+    recorded="$(downloadMetaRead "$file.meta" size)"
+    if [[ -n "$recorded" && "$recorded" != "$actual" ]]; then
+        return 1
+    fi
+
+    return 0
+}
+
+function downloadMissingFiles {
+    local name
+
+    for name in "${afiRequiredDownloads[@]}"; do
+        downloadFileIntact "$name" || printf '%s\n' "$name"
+    done
+}
+
+# Step check: re-run the downloads step when a required file vanished.
+function downloadCheck {
+    [[ -z "$(downloadMissingFiles)" ]]
+}
+
+# Fails with an actionable message instead of letting a later step run for
+# several minutes and then report a missing installer.
+function downloadVerify {
+    local missing
+    local list
+
+    missing="$(downloadMissingFiles)"
+    [[ -n "$missing" ]] || return 0
+    ((optDryRun == 1)) && return 0
+
+    list="$(printf '%s ' "$missing")"
+    die "Required downloads are missing or incomplete: ${list% }" \
+        "$afiExitError" \
+        "Re-run with --refresh to download them again; current download directory: $afiDownloadDir"
+}
+
 function downloadMetaRead {
     local meta="$1"
     local key="$2"
@@ -57,7 +135,9 @@ function downloadFetch {
     local meta="$file.meta"
     local part="$file.part"
     local actual=""
+    local actualSize=""
     local cachedUrl=""
+    local remoteSize=""
 
     [[ -n "$name" && -n "$url" ]] \
         || die "downloadFetch requires a name and URL." "$afiExitError"
@@ -70,6 +150,7 @@ function downloadFetch {
 
     if [[ -f "$file" ]]; then
         actual="$(downloadHash "$file")"
+        actualSize="$(downloadFileSize "$file")"
 
         if [[ -n "$expected" && "$actual" != "$expected" ]]; then
             if ((optOffline == 1)); then
@@ -97,9 +178,18 @@ function downloadFetch {
                 logInfo "Source URL changed for $name; refreshing."
                 rm -f -- "$file" "$part"
             else
-                logDebug "Using cached download: $name"
-                stateRecordArtifact "$file"
-                return 0
+                # Without a pinned checksum the server is the only reference for
+                # completeness; a stale or truncated cache would otherwise be
+                # reused silently (the Fusion installer alone is ~1.6 GB).
+                remoteSize="$(downloadRemoteSize "$url")"
+                if [[ -n "$remoteSize" && "$remoteSize" != "$actualSize" ]]; then
+                    logWarn "Cached $name is $actualSize bytes but the server reports $remoteSize; refreshing."
+                    rm -f -- "$file" "$part"
+                else
+                    logDebug "Using cached download: $name"
+                    stateRecordArtifact "$file"
+                    return 0
+                fi
             fi
         fi
     fi
@@ -126,6 +216,17 @@ function downloadFetch {
         rm -f -- "$file"
         die "Checksum mismatch for $name (expected $expected, got $actual)." \
             "$afiExitError"
+    fi
+
+    if [[ -z "$expected" ]]; then
+        remoteSize="$(downloadRemoteSize "$url")"
+        actualSize="$(downloadFileSize "$file")"
+        if [[ -n "$remoteSize" && "$remoteSize" != "$actualSize" ]]; then
+            rm -f -- "$file"
+            die "Incomplete download: $name ($actualSize of $remoteSize bytes)." \
+                "$afiExitError" \
+                "Check the network connection and re-run the installation."
+        fi
     fi
 
     downloadWriteMeta "$file" "$url" "$actual"
