@@ -820,6 +820,7 @@ function installWriteLauncher {
         printf 'STEAM_COMPAT_DATA_PATH=%q\n' "$protonPrefixDirectory"
         printf 'USER=%q\n' "$wineUser"
         printf 'export USER\n\n'
+        printf '# afi-launcher-version=%s\n' "$afiLauncherVersion"
         printf 'LAUNCHER="$(find "$WINEPREFIX" -name Fusion360.exe -printf "%%T+ %%p\\n" | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'
         printf 'status=0\n'
         printf 'if [[ -z "$LAUNCHER" ]]; then\n'
@@ -887,7 +888,8 @@ function installDesktopCheck {
     local diagnostics="$afiInstallDir/bin/autodesk_fusion_diagnostics.sh"
 
     [[ -x "$launcher" && -x "$diagnostics" ]] || return 1
-    grep -qF 'autodesk_fusion_diagnostics.sh' "$launcher" 2>/dev/null
+    # Regenerate the launcher whenever its generated content changes.
+    grep -qF "# afi-launcher-version=$afiLauncherVersion" "$launcher" 2>/dev/null
 }
 
 function installStepDesktop {

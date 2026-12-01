@@ -572,6 +572,27 @@ assertContains "$(cat "$launcherScript")" "flock -n 8" \
     "the launcher must guard against a second concurrent instance"
 assertContains "$(cat "$launcherScript")" '"$startedAt"' \
     "the launcher must pass the start time to the diagnostics helper"
+assertContains "$(cat "$launcherScript")" "afi-launcher-version=" \
+    "the launcher must carry a version marker so the install step can refresh it"
+
+desktopCheckOutput="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallDir="$launcherInstall"
+    installDesktopCheck && printf 'current' || true
+)"
+[[ "$desktopCheckOutput" == "current" ]] \
+    || fail "installDesktopCheck must accept a freshly generated launcher"
+
+sed -i '/afi-launcher-version=/d' "$launcherScript"
+desktopCheckOutput="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallDir="$launcherInstall"
+    installDesktopCheck && printf 'current' || true
+)"
+[[ -z "$desktopCheckOutput" ]] \
+    || fail "installDesktopCheck must reject a launcher without the version marker"
 pass "launcher single-instance guard"
 
 fixturePrefix="$installDir/wineprefixes/default"

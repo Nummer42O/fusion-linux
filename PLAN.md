@@ -476,6 +476,9 @@ Decision:
   when an instance is already running, instead of starting a second one.
 - The diagnostics helper only includes files newer than the launch start and says
   explicitly when no AppLog was produced for that launch.
+- The `desktop` step's check compares an `afi-launcher-version` marker embedded in
+  the generated launcher, so a resumed `install` refreshes an outdated launcher
+  (a plain "contains the diagnostics call" check was not enough).
 - `bcp47langs` stays removed: it was a real, deterministic crash, but it is not
   the only startup problem.
 
