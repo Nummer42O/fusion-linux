@@ -24,8 +24,11 @@ The installer is x86_64-only.
 - at least 10 GB free space in the installation filesystem
 - more space for Wine/Proton source trees and builds
 - a graphical session for running Fusion
-- for `--runtime proton` on Ubuntu 22.04: Python 3.12+; if the system interpreter
-  is older, `pyenv` must be installed and available in `PATH`
+- for `--runtime proton`: Python 3.12+ (system or the pinned pyenv fallback) and
+  network access plus roughly 2–3 GB of free space for the umu-launcher Steam
+  Runtime, which is downloaded on first use
+- for `--runtime proton`: the i386 architecture and 32-bit Mesa GL packages,
+  installed automatically by the umu package group
 
 ### Running
 
@@ -110,31 +113,61 @@ Runtime behaviour:
   downloaded; `--runtime-source=build` builds it locally.
 - `proton` uses `$RUNTIME_DIR/<version>` (default
   `$INSTALL_DIR/runtime/<version>`). If it is absent, a prebuilt archive or a
-  local build can be used. A real Steam installation is not required.
+  local build can be used. Proton runs through **umu-launcher**, which provides
+  the Steam Runtime container, so a real Steam installation is not required and
+  the host glibc does not have to match the SteamRT 4 build (important on Ubuntu
+  22.04). The pinned umu zipapp is installed in `$INSTALL_DIR/umu`; the matching
+  Steam Runtime is downloaded to `$XDG_DATA_HOME/umu` on first use.
 - `--install-to-steam` only copies into an existing real
   `compatibilitytools.d`. The installer never creates a fake Steam directory.
 
-#### Proton Python
+#### Proton, umu-launcher and Python
 
-The bundled `umu-protonfixes` requires Python 3.12+ (PEP 695 type aliases and
-`datetime.UTC`), while Ubuntu 22.04 ships Python 3.10. The installer:
+GE-Proton is built in the SteamRT 4 SDK and its binaries require the matching
+Steam Runtime (glibc 2.38+ on current builds). Running the Proton binary directly
+fails on older hosts such as Ubuntu 22.04 with
+`version 'GLIBC_2.38' not found`. The installer therefore runs Proton through
+**umu-launcher 1.4.4**, the upstream-supported way to use GE-Proton outside
+Steam:
 
-- uses the system `python3` when it is at least 3.12;
-- otherwise compiles the pinned CPython 3.12.16 with `pyenv`, which must already
-  be installed and in `PATH` (`$PYENV_ROOT/bin` and `~/.pyenv/bin` are also
-  probed). The apt build dependencies are installed as a separate, confirmed
-  package group;
-- writes `python3` and `python` shims to `$INSTALL_DIR/bin` that `exec` the
-  selected interpreter, and prepends only that directory to `PATH` while Proton
-  runs (prefix creation, launcher and identity-manager helper).
+- the pinned umu zipapp is downloaded once and installed in
+  `$INSTALL_DIR/umu/umu-run`;
+- `$INSTALL_DIR/bin/autodesk_fusion_umu.sh` sets the umu environment
+  (`WINEPREFIX`, `PROTONPATH`, `GAMEID`) and executes the zipapp;
+- `$INSTALL_DIR/bin/autodesk_fusion_proton.sh` accepts the Proton CLI shape
+  (`run <exe> ...`) used by the generated launchers and forwards to umu;
+- the first Proton run downloads the Steam Runtime required by this Proton build
+  into `${XDG_DATA_HOME:-$HOME/.local/share}/umu` (roughly 2–3 GB).
 
-The manifest records `pythonVersion`, `pythonInterpreter` and `pythonManaged`
-(`system` or `pyenv`); `status` and `doctor` report them. A version provisioned
-by the installer is recorded as an artifact and as an undo entry. It is removed
-by `uninstall --remove-system-changes` only when this installer created it and
-no other registered installation uses the same version. `--offline` cannot
-provision a missing interpreter because `python-build` downloads the source; its
-output is written to `$WORK_DIR/logs/python-build.log`.
+The host interpreter for umu is resolved separately: the system `python3` is
+used when it is at least 3.12; otherwise the pinned CPython 3.12.16 is compiled
+with `pyenv` (which must be installed and in `PATH`, with `$PYENV_ROOT/bin` and
+`~/.pyenv/bin` also probed). Its apt build dependencies are a separate, confirmed
+package group. The interpreter is exposed through `python3`/`python` shims in
+`$INSTALL_DIR/bin`, and the umu wrapper uses the shim. The manifest records
+`pythonVersion`, `pythonInterpreter`, `pythonManaged`, `umuVersion` and
+`umuRuntimePath`; `status` and `doctor` report them.
+
+A Python version provisioned by the installer is recorded as an artifact and as
+an undo entry. `uninstall --remove-system-changes` removes it only when this
+installer created it and no other registered installation uses it; the same
+switch removes the umu runtime if this installer created it and it is not shared
+with another registered installation. The umu data directory is shared by
+umu-launcher, so the installer cannot see non-installer umu users; remove it
+manually if other applications rely on it. `--offline` cannot download the umu
+zipapp or the Steam Runtime when they are missing; `python-build` output is
+written to `$WORK_DIR/logs/python-build.log`.
+
+The first Proton run asks before downloading the Steam Runtime (unless `--yes`
+is given). umu selects the container from the Proton build's
+`toolmanifest.vdf`: the installer reads `require_tool_appid` and maps it to the
+runtime variant (`4183110` → `steamrt4`). A build without that field would be
+executed on the host loader instead — the glibc failure — so the install step
+fails with an explanation instead of silently running broken. The variant is
+recorded as `umuRuntimeAppid`/`umuRuntimeVariant`, reported by `status`, and
+checked by `doctor` together with `mtree.txt.gz` in
+`$XDG_DATA_HOME/umu/<variant>`. `doctor` also warns when unprivileged user
+namespaces are disabled, because the container cannot start without them.
 
 `--gpu` mapping: `nvidia` and `amd` select DXVK, `intel` selects OpenGL, and
 `auto` inspects PCI devices (falling back to OpenGL).
@@ -179,12 +212,12 @@ Examples:
 | `--purge` | Also remove the work copy of the installation manifest |
 | `--keep-prefix` | Preserve the Wine/Proton prefix while removing the rest |
 | `--remove-packages` | Apply recorded `removePackages` undo actions |
-| `--remove-system-changes` | Apply recorded system-file, repository, service, gsettings and architecture undo actions, and remove a Proton Python provisioned by this installer |
+| `--remove-system-changes` | Apply recorded system-file, repository, service, gsettings and architecture undo actions; remove a Proton Python and the umu runtime provisioned by this installer |
 
 Default behaviour removes the installation directory, recorded desktop entries,
 the `adskidmgr` MIME handler it installed and the registry entry. Package removal,
-system-file reversion and removal of an installer-provisioned pyenv Python are
-opt-in. The manifest is archived under
+system-file reversion and removal of an installer-provisioned pyenv Python or umu
+runtime are opt-in. The manifest is archived under
 `$XDG_STATE_HOME/autodesk-fusion/uninstalled/<installId>.manifest`.
 
 `--dry-run` prints the installation, prefix and undo actions without changing
@@ -243,9 +276,9 @@ reported like any other unknown option.
 and the registry. `--json` emits the same data as JSON.
 
 `doctor` checks required commands, work-directory writability, manifest state,
-prefix/runtime presence, the recorded Proton Python and its shim, and registry
-entries pointing to missing directories. It returns status 1 when issues are
-found.
+prefix/runtime presence, the recorded Proton Python and its shim, the umu bundle
+and wrappers, and registry entries pointing to missing directories. It returns
+status 1 when issues are found.
 
 `clean` removes work-root data only; it does not touch installation directories:
 

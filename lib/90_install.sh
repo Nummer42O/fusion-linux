@@ -17,6 +17,7 @@ wineDownloadsDir=""
 wineUser=""
 protonDirectory=""
 protonPrefixDirectory=""
+protonUmu=0
 steamClientPath=""
 steamDirectory=""
 
@@ -150,16 +151,12 @@ function installResolveProtonRuntime {
     protonPrefixDirectory="$afiInstallDir/protonprefix"
     winePfx="$protonPrefixDirectory/pfx"
     wineUser="steamuser"
+    protonUmu=1
+    umuResolvePaths
 
     steamDirectory="$(installFindSteamDir || true)"
-    if [[ -n "$steamDirectory" ]]; then
-        steamClientPath="$steamDirectory"
-    else
-        steamClientPath="$afiRuntimeDir"
-        summaryAddWarning \
-            "No real Steam installation detected; standalone Proton will use $afiRuntimeDir."
-        logWarn "No real Steam installation detected; using the standalone runtime directory."
-    fi
+    summaryAddNote \
+        "Proton runs through umu-launcher; a Steam installation is not required."
 
     if [[ -x "$protonDirectory/files/bin/wine" ]]; then
         stateRecordArtifact "$protonDirectory"
@@ -246,7 +243,7 @@ function installResolveRuntime {
             ;;
         proton)
             installResolveProtonRuntime
-            stateRecordSystem "runtime" "Proton $optProtonVersion"
+            stateRecordSystem "runtime" "Proton $optProtonVersion (umu-launcher)"
             ;;
         *)
             die "Invalid runtime: $optRuntime" "$afiExitUsage"
@@ -259,8 +256,6 @@ function installResolveRuntime {
     wineDownloadsDir="$winePfx/drive_c/users/$wineUser/Downloads"
     if [[ "${optRuntime:-wine}" == "proton" ]]; then
         export USER="$wineUser"
-        export STEAM_COMPAT_CLIENT_INSTALL_PATH="$steamClientPath"
-        export STEAM_COMPAT_DATA_PATH="$protonPrefixDirectory"
     fi
 }
 
@@ -316,18 +311,22 @@ function installStepPrefix {
 
     if [[ "${optRuntime:-wine}" == "proton" ]]; then
         export USER="$wineUser"
-        export STEAM_COMPAT_CLIENT_INSTALL_PATH="$steamClientPath"
-        export STEAM_COMPAT_DATA_PATH="$protonPrefixDirectory"
-        # Proton's shebang resolves python3 through PATH; the shims keep the
-        # newer interpreter visible to protonfixes only.
-        export PATH="$afiInstallDir/bin:$PATH"
-        if ! "$protonDirectory/proton" run wineboot --init; then
-            die "Could not initialise the Proton prefix." "$afiExitError"
+        umuResolvePaths
+        [[ -x "$umuRunPath" ]] \
+            || die "The umu-launcher wrapper is missing: $umuRunPath" "$afiExitError"
+        logInfo "Initialising the Proton prefix with umu-launcher..."
+        if ! "$umuRunPath" wineboot -u; then
+            die "Could not initialise the Proton prefix with umu-launcher." \
+                "$afiExitError" \
+                "The Steam Runtime is downloaded on first use; check the network connection." \
+                "Re-run with UMU_LOG=debug for launcher details."
         fi
-    else
-        if ! "$wineBootBin" --init; then
-            die "Could not initialise the Wine prefix." "$afiExitError"
-        fi
+        stateRecordSystem "prefix" "$winePfx"
+        return 0
+    fi
+
+    if ! "$wineBootBin" --init; then
+        die "Could not initialise the Wine prefix." "$afiExitError"
     fi
 
     "$wineServerBin" -w || true
@@ -343,17 +342,54 @@ function installRunLogged {
     fi
 }
 
+function installWinetricksRun {
+    local log="$1"
+    shift
+
+    if ((protonUmu == 1)); then
+        installRunLogged "$log" "$umuRunPath" winetricks "$@"
+        return 0
+    fi
+
+    installRunLogged "$log" "$winetricksBin" -q "$@"
+}
+
+function installWriteProtonOverrides {
+    local path="$1"
+    local content
+
+    content='Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Wine\DllOverrides]
+"adpclientservice.exe"="native"
+"AdCefWebBrowser.exe"="builtin"
+"msvcp140"="native"
+"mfc140u"="native"
+"bcp47langs"=""
+
+[HKEY_CURRENT_USER\Software\Wine\X11 Driver]
+"Managed"="Y"
+"Decorated"="Y"
+'
+    printf '%s' "$content" >"$path" \
+        || die "Could not write the Proton registry overrides: $path" \
+            "$afiExitError"
+}
+
 function installStepWinetricks {
     local logDir="$afiInstallDir/logs"
     local pinnedDir
+    local regFile
 
     if ((optDryRun == 1)); then
         logInfo "[dry-run] would configure the Wine prefix with winetricks"
         return 0
     fi
 
-    winetricksBin="$afiInstallDir/bin/winetricks"
-    installCopyFile "$afiDownloadDir/winetricks" "$winetricksBin" 0755
+    if ((protonUmu == 0)); then
+        winetricksBin="$afiInstallDir/bin/winetricks"
+        installCopyFile "$afiDownloadDir/winetricks" "$winetricksBin" 0755
+    fi
 
     wineDownloadsDir="$winePfx/drive_c/users/$wineUser/Downloads"
     ensureDir "$(dirname -- "$wineDownloadsDir")"
@@ -366,35 +402,45 @@ function installStepWinetricks {
     export WINESERVER="$wineServerBin"
 
     logInfo "Applying the winetricks sandbox..."
-    installRunLogged "$logDir/winetricks_sandbox.log" \
-        "$winetricksBin" -q sandbox
+    installWinetricksRun "$logDir/winetricks_sandbox.log" sandbox
 
     logInfo "Installing Windows components (this can take a while)..."
-    installRunLogged "$logDir/winetricks_components.log" \
-        "$winetricksBin" -q atmlib gdiplus corefonts cjkfonts \
-        dotnet20 dotnet48 msxml4 msxml6 vcrun2022 fontsmooth=rgb \
-        winhttp win10
-    installRunLogged "$logDir/winetricks_cjkfonts_2.log" \
-        "$winetricksBin" -q cjkfonts
-    installRunLogged "$logDir/winetricks_win11.log" \
-        "$winetricksBin" -q win11
+    installWinetricksRun "$logDir/winetricks_components.log" \
+        atmlib gdiplus corefonts cjkfonts dotnet20 dotnet48 msxml4 msxml6 \
+        vcrun2022 fontsmooth=rgb winhttp win10
+    installWinetricksRun "$logDir/winetricks_cjkfonts_2.log" cjkfonts
+    installWinetricksRun "$logDir/winetricks_win11.log" win11
 
-    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-        /v "adpclientservice.exe" /t REG_SZ /d native /f
-    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-        /v "AdCefWebBrowser.exe" /t REG_SZ /d builtin /f
-    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-        /v "msvcp140" /t REG_SZ /d native /f
-    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-        /v "mfc140u" /t REG_SZ /d native /f
-    "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
-        /v "bcp47langs" /t REG_SZ /d "" /f
-    "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
-        /v "Managed" /t REG_SZ /d "Y" /f
-    "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
-        /v "Decorated" /t REG_SZ /d "Y" /f
+    if ((protonUmu == 1)); then
+        regFile="$wineDownloadsDir/autodesk_fusion_overrides.reg"
+        installWriteProtonOverrides "$regFile"
+        installRunLogged "$logDir/proton_registry.log" \
+            "$umuRunPath" reg import \
+            'C:\users\steamuser\Downloads\autodesk_fusion_overrides.reg'
+    else
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "adpclientservice.exe" /t REG_SZ /d native /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "AdCefWebBrowser.exe" /t REG_SZ /d builtin /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "msvcp140" /t REG_SZ /d native /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "mfc140u" /t REG_SZ /d native /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "bcp47langs" /t REG_SZ /d "" /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
+            /v "Managed" /t REG_SZ /d "Y" /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
+            /v "Decorated" /t REG_SZ /d "Y" /f
+    fi
 
-    if ! timeout -k 5m 10m "$wineBin" \
+    if ((protonUmu == 1)); then
+        if ! timeout -k 5m 10m "$umuRunPath" \
+            "$wineDownloadsDir/MicrosoftEdgeWebView2RuntimeInstallerX64.exe" \
+            /silent /install >>"$logDir/WebView2_install.log" 2>&1; then
+            logWarn "WebView2 installation did not complete successfully."
+        fi
+    elif ! timeout -k 5m 10m "$wineBin" \
         "$wineDownloadsDir/MicrosoftEdgeWebView2RuntimeInstallerX64.exe" \
         /silent /install >>"$logDir/WebView2_install.log" 2>&1; then
         logWarn "WebView2 installation did not complete successfully."
@@ -402,11 +448,16 @@ function installStepWinetricks {
 
     if [[ "$gpuDriver" == "DXVK" ]]; then
         logInfo "Installing DXVK..."
-        installRunLogged "$logDir/winetricks_dxvk.log" \
-            "$winetricksBin" -q dxvk
-        installRunLogged "$logDir/dxvk_registry.log" \
-            "$wineBin" regedit.exe \
-            "C:\\users\\$wineUser\\Downloads\\DXVK\\DXVK.reg"
+        installWinetricksRun "$logDir/winetricks_dxvk.log" dxvk
+        if ((protonUmu == 1)); then
+            installRunLogged "$logDir/dxvk_registry.log" \
+                "$umuRunPath" reg import \
+                'C:\users\steamuser\Downloads\DXVK\DXVK.reg'
+        else
+            installRunLogged "$logDir/dxvk_registry.log" \
+                "$wineBin" regedit.exe \
+                "C:\\users\\$wineUser\\Downloads\\DXVK\\DXVK.reg"
+        fi
     fi
 
     pinnedDir="$winePfx/drive_c/users/$wineUser/AppData/Roaming/Microsoft/Internet Explorer/Quick Launch/User Pinned"
@@ -489,14 +540,26 @@ function installStepClient {
         || die "Fusion client installer is missing: $installer" "$afiExitError"
 
     logInfo "Installing the Autodesk Fusion client..."
-    if ! timeout -k 10m 9m "$wineBin" "$installer" --quiet \
-        >>"$logDir/FusionClientInstaller_1.log" 2>&1; then
-        logWarn "The first Fusion client installation pass did not exit cleanly."
-    fi
+    if ((protonUmu == 1)); then
+        if ! timeout -k 10m 9m "$umuRunPath" "$installer" --quiet \
+            >>"$logDir/FusionClientInstaller_1.log" 2>&1; then
+            logWarn "The first Fusion client installation pass did not exit cleanly."
+        fi
 
-    if ! timeout -k 5m 1m "$wineBin" "$installer" --quiet \
-        >>"$logDir/FusionClientInstaller_2.log" 2>&1; then
-        logWarn "The second Fusion client installation pass did not exit cleanly."
+        if ! timeout -k 5m 1m "$umuRunPath" "$installer" --quiet \
+            >>"$logDir/FusionClientInstaller_2.log" 2>&1; then
+            logWarn "The second Fusion client installation pass did not exit cleanly."
+        fi
+    else
+        if ! timeout -k 10m 9m "$wineBin" "$installer" --quiet \
+            >>"$logDir/FusionClientInstaller_1.log" 2>&1; then
+            logWarn "The first Fusion client installation pass did not exit cleanly."
+        fi
+
+        if ! timeout -k 5m 1m "$wineBin" "$installer" --quiet \
+            >>"$logDir/FusionClientInstaller_2.log" 2>&1; then
+            logWarn "The second Fusion client installation pass did not exit cleanly."
+        fi
     fi
 
     fusionExe="$(find "$winePfx" -name 'Fusion360.exe' -print -quit 2>/dev/null || true)"
@@ -531,6 +594,13 @@ function installWriteLauncher {
     local idmLauncher="$afiInstallDir/bin/autodesk_fusion_idm.sh"
     local action="created"
     local idmAction="created"
+    local protonLauncherCommand=""
+
+    if ((protonUmu == 1)); then
+        protonLauncherCommand="$protonCommandPath"
+    elif [[ -n "$protonDirectory" ]]; then
+        protonLauncherCommand="$protonDirectory/proton"
+    fi
 
     [[ -e "$launcher" ]] && action="modified"
     [[ -e "$idmLauncher" ]] && idmAction="modified"
@@ -541,9 +611,8 @@ function installWriteLauncher {
         printf 'set -euo pipefail\n\n'
         printf 'WINEPREFIX=%q\n' "$winePfx"
         printf 'export WINEPREFIX\n'
-        printf 'WINESERVER=%q\n' "$wineServerBin"
         printf 'WINE=%q\n' "$wineBin"
-        printf 'PROTON=%q\n' "${protonDirectory:+$protonDirectory/proton}"
+        printf 'PROTON=%q\n' "$protonLauncherCommand"
         printf 'STEAM_COMPAT_CLIENT_INSTALL_PATH=%q\n' "$steamClientPath"
         printf 'STEAM_COMPAT_DATA_PATH=%q\n' "$protonPrefixDirectory"
         printf 'USER=%q\n' "$wineUser"
@@ -572,7 +641,7 @@ function installWriteLauncher {
         printf 'WINEPREFIX=%q\n' "$winePfx"
         printf 'export WINEPREFIX\n'
         printf 'WINE=%q\n' "$wineBin"
-        printf 'PROTON=%q\n' "${protonDirectory:+$protonDirectory/proton}"
+        printf 'PROTON=%q\n' "$protonLauncherCommand"
         printf 'STEAM_COMPAT_CLIENT_INSTALL_PATH=%q\n' "$steamClientPath"
         printf 'STEAM_COMPAT_DATA_PATH=%q\n' "$protonPrefixDirectory"
         printf 'USER=%q\n' "$wineUser"
@@ -659,18 +728,29 @@ function installRunExtension {
     fi
 
     if [[ "$file" == *.msi ]]; then
-        if ! "$wineBin" msiexec /i \
+        if ((protonUmu == 1)); then
+            if ! "$umuRunPath" msiexec /i \
+                "C:\\users\\steamuser\\Downloads\\extensions\\$file" /quiet \
+                >>"$logFile" 2>&1; then
+                logWarn "Extension installation failed: $file"
+                return 0
+            fi
+        elif ! "$wineBin" msiexec /i \
             "C:\\users\\$wineUser\\Downloads\\extensions\\$file" /quiet \
             >>"$logFile" 2>&1; then
             logWarn "Extension installation failed: $file"
             return 0
         fi
-    else
-        if ! "$wineBin" "$wineDownloadsDir/extensions/$file" \
+    elif ((protonUmu == 1)); then
+        if ! "$umuRunPath" "$wineDownloadsDir/extensions/$file" \
             >>"$logFile" 2>&1; then
             logWarn "Extension installation failed: $file"
             return 0
         fi
+    elif ! "$wineBin" "$wineDownloadsDir/extensions/$file" \
+        >>"$logFile" 2>&1; then
+        logWarn "Extension installation failed: $file"
+        return 0
     fi
 
     stateRecordSystem "extension" "$file"
@@ -722,6 +802,7 @@ function installRun {
     stepRegister "dependencies" "" "installStepDependencies" ""
     stepRegister "downloads" "" "installStepDownloads" ""
     stepRegister "python" "pythonProtonCheck" "pythonProtonPrepare" ""
+    stepRegister "umu" "umuProtonCheck" "umuProtonPrepare" ""
     stepRegister "prefix" "" "installStepPrefix" ""
     stepRegister "winetricks" "" "installStepWinetricks" ""
     stepRegister "client" "" "installStepClient" ""
@@ -736,6 +817,7 @@ function installRun {
     stateManifestSet "runtime" "${optRuntime:-wine}"
 
     stepRun "python"
+    stepRun "umu"
     stepRun "prefix"
     stepRun "winetricks"
     stepRun "client"

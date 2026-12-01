@@ -12,6 +12,8 @@ trap 'rm -rf "$tmpDir"' EXIT
 
 export HOME="$tmpDir/home"
 export XDG_STATE_HOME="$tmpDir/state"
+export XDG_DATA_HOME="$tmpDir/data"
+mkdir -p "$XDG_DATA_HOME"
 workDir="$tmpDir/work"
 installDir="$tmpDir/install"
 appsDir="$HOME/.local/share/applications"
@@ -60,6 +62,7 @@ pass "version"
 statusOutput="$("$installer" status --json 2>&1)"
 assertContains "$statusOutput" '"command":"status"' "status JSON"
 assertContains "$statusOutput" '"pythonVersion"' "status JSON Python field"
+assertContains "$statusOutput" '"umuVersion"' "status JSON umu field"
 pass "status JSON"
 
 installOutput="$("$installer" install --dry-run --yes --dir "$installDir" 2>&1)"
@@ -113,7 +116,13 @@ protonPythonOutput="$("$installer" install --runtime proton --dry-run --yes \
     --dir "$installDir" 2>&1)"
 assertContains "$protonPythonOutput" "would prepare the Proton Python interpreter" \
     "proton install dry-run Python preparation"
-pass "proton install Python dry-run"
+assertContains "$protonPythonOutput" "would install umu-launcher" \
+    "proton install dry-run umu preparation"
+assertContains "$protonPythonOutput" "would write the Proton runner" \
+    "proton install dry-run umu wrapper"
+assertContains "$protonPythonOutput" "Steam Runtime container" \
+    "proton install dry-run container runtime"
+pass "proton install Python/umu dry-run"
 
 pythonVersion="3.12.16"
 pyenvRoot="$tmpDir/pyenv"
@@ -184,6 +193,144 @@ pass "shared Proton Python is kept"
 assertMissing "$pyenvRoot/versions/$pythonVersion" \
     "the last installation must remove the shared pyenv Python"
 pass "shared Proton Python is removed with the last installation"
+
+umuRuntime="$XDG_DATA_HOME/umu"
+umuInstall="$tmpDir/umu-install"
+
+writeUmuFixture() {
+    local installDirPath="$1"
+    local id="$2"
+
+    mkdir -p "$installDirPath/.installer" "$umuRuntime/steamrt4/fake"
+    cat >"$installDirPath/.installer/manifest" <<EOF
+schema=1
+id=$id
+state=installed
+installDir=$installDirPath
+workDir=$workDir
+runtime=proton
+protonVersion=GE-Proton11-Fusion
+prefix=$installDirPath/protonprefix/pfx
+pythonVersion=$pythonVersion
+umuVersion=1.4.4
+umuRuntimePath=$umuRuntime
+undo.1=removeUmuRuntime|$umuRuntime
+EOF
+}
+
+writeUmuFixture "$umuInstall" "umu-keep"
+"$installer" uninstall --dir "$umuInstall" --yes >/tmp/afi-smoke-umu-keep.out 2>&1 \
+    || fail "uninstall without --remove-system-changes must succeed"
+assertPresent "$umuRuntime" \
+    "uninstall must keep the umu runtime without --remove-system-changes"
+pass "uninstall keeps the umu runtime by default"
+
+writeUmuFixture "$umuInstall" "umu-remove"
+"$installer" uninstall --dir "$umuInstall" --remove-system-changes --yes \
+    >/tmp/afi-smoke-umu-remove.out 2>&1 \
+    || fail "uninstall with --remove-system-changes must succeed"
+assertMissing "$umuRuntime" \
+    "uninstall --remove-system-changes must remove the umu runtime"
+pass "uninstall removes the umu runtime"
+
+containerVariant="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/56_umu.sh"
+    umuRuntimeVariantForAppid 4183110
+)"
+[[ "$containerVariant" == "steamrt4" ]] \
+    || fail "appid 4183110 must map to steamrt4 (got '$containerVariant')"
+
+unknownVariant=0
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/56_umu.sh"
+    umuRuntimeVariantForAppid 999999
+) >/dev/null 2>&1 || unknownVariant=$?
+[[ "$unknownVariant" -ne 0 ]] || fail "an unknown appid must not map to a runtime"
+pass "Steam Runtime appid mapping"
+
+protonManifestDir="$tmpDir/proton-manifest"
+mkdir -p "$protonManifestDir"
+cat >"$protonManifestDir/toolmanifest.vdf" <<'EOF'
+"manifest"
+{
+  "version" "2"
+  "commandline" "/proton %verb%"
+  "require_tool_appid" "4183110"
+  "use_sessions" "1"
+  "compatmanager_layer_name" "proton"
+}
+EOF
+
+detectedAppid="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/56_umu.sh"
+    umuRequiredToolAppid "$protonManifestDir"
+)"
+[[ "$detectedAppid" == "4183110" ]] \
+    || fail "require_tool_appid must be read from toolmanifest.vdf (got '$detectedAppid')"
+
+cat >"$protonManifestDir/toolmanifest.vdf" <<'EOF'
+"manifest"
+{
+  "version" "2"
+  "commandline" "/proton %verb%"
+}
+EOF
+
+missingAppid=0
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/56_umu.sh"
+    umuRequiredToolAppid "$protonManifestDir"
+) >/dev/null 2>&1 || missingAppid=$?
+[[ "$missingAppid" -ne 0 ]] \
+    || fail "a Proton manifest without require_tool_appid must be rejected"
+pass "Proton container manifest validation"
+
+doctorInstall="$tmpDir/doctor-install"
+doctorRuntimeDir="$doctorInstall/runtime/GE-Proton11-Fusion"
+mkdir -p "$doctorInstall/.installer" "$doctorRuntimeDir" "$doctorInstall/protonprefix" \
+    "$umuRuntime/steamrt4" "$pyenvRoot/versions/$pythonVersion/bin"
+printf '#!/usr/bin/env bash\nexit 0\n' \
+    >"$pyenvRoot/versions/$pythonVersion/bin/python3"
+chmod 0755 "$pyenvRoot/versions/$pythonVersion/bin/python3"
+touch "$umuRuntime/steamrt4/mtree.txt.gz"
+cat >"$doctorRuntimeDir/toolmanifest.vdf" <<'EOF'
+"manifest"
+{
+  "version" "2"
+  "commandline" "/proton %verb%"
+  "require_tool_appid" "4183110"
+  "use_sessions" "1"
+  "compatmanager_layer_name" "proton"
+}
+EOF
+cat >"$doctorInstall/.installer/manifest" <<EOF
+schema=1
+id=doctor-fixture
+state=installed
+installDir=$doctorInstall
+workDir=$workDir
+runtime=proton
+protonVersion=GE-Proton11-Fusion
+prefix=$doctorInstall/protonprefix/pfx
+pythonVersion=$pythonVersion
+pythonInterpreter=$pyenvRoot/versions/$pythonVersion/bin/python3
+pythonManaged=pyenv
+umuVersion=1.4.4
+umuRuntimePath=$umuRuntime
+umuRuntimeAppid=4183110
+umuRuntimeVariant=steamrt4
+EOF
+
+doctorOutput="$("$installer" doctor --dir "$doctorInstall" 2>&1 || true)"
+assertContains "$doctorOutput" "Proton container runtime: steamrt4" \
+    "doctor must report the container runtime"
+assertContains "$doctorOutput" "Steam Runtime installed" \
+    "doctor must report an installed Steam Runtime"
+pass "doctor reports the Proton container runtime"
 
 fixturePrefix="$installDir/wineprefixes/default"
 mkdir -p "$installDir/.installer" "$fixturePrefix" "$appsDir"

@@ -155,6 +155,51 @@ function uninstallRemovePyenvVersion {
     stateJournal "uninstall" "python-removed" "$versionDir"
 }
 
+function uninstallUmuRuntimeInUse {
+    local runtimePath="$1"
+    local id state runtime dir updatedAt
+    local manifest
+
+    [[ -n "$runtimePath" && -s "$afiRegistryFile" ]] || return 1
+
+    while IFS=$'\t' read -r id state runtime dir updatedAt; do
+        [[ -n "$id" && "$id" != "$uninstallId" && -n "$dir" ]] || continue
+        manifest="$dir/.installer/manifest"
+        [[ -f "$manifest" ]] || continue
+        [[ "$(stateManifestGet umuRuntimePath "$manifest")" == "$runtimePath" ]] \
+            && return 0
+    done <"$afiRegistryFile"
+
+    return 1
+}
+
+function uninstallRemoveUmuRuntime {
+    local runtimePath="$1"
+    local expectedBase
+
+    ((optRemoveSystemChanges == 1)) || return 0
+    [[ -n "$runtimePath" ]] || return 0
+
+    expectedBase="${XDG_DATA_HOME:-$HOME/.local/share}/umu"
+    [[ "$runtimePath" == "$expectedBase" ]] || return 0
+    [[ -d "$runtimePath" ]] || return 0
+
+    if uninstallUmuRuntimeInUse "$runtimePath"; then
+        logWarn "Keeping the umu runtime: another installation still uses it."
+        return 0
+    fi
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] remove the umu runtime: $runtimePath"
+        return 0
+    fi
+
+    rm -rf -- "$runtimePath" \
+        || logWarn "Could not remove the umu runtime: $runtimePath"
+    summaryAddSystem "removed the umu runtime: $runtimePath"
+    stateJournal "uninstall" "umu-runtime-removed" "$runtimePath"
+}
+
 function uninstallRemovePackages {
     local manager="$1"
     local packages="$2"
@@ -294,6 +339,9 @@ function uninstallApplyUndo {
                 ;;
             removePyenvVersion)
                 uninstallRemovePyenvVersion "$a" "$b"
+                ;;
+            removeUmuRuntime)
+                uninstallRemoveUmuRuntime "$a"
                 ;;
             removePackages)
                 uninstallRemovePackages "$a" "$b"

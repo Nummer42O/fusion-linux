@@ -230,3 +230,91 @@ Follow-ups:
 
 - [ ] Validate a real pyenv CPython build and Proton prefix creation on Ubuntu 22.04
 - [ ] Validate the system-Python path on Ubuntu 24.04
+
+## 2026-11-30 — Standalone Proton via umu-launcher
+
+The Python fix exposed the next blocker: `files/lib/wine/x86_64-unix/ntdll.so`
+from the Proton archive requires `GLIBC_2.38`, while Ubuntu 22.04 provides 2.35.
+GE-Proton is built in the SteamRT 4 SDK; upstream states that using it outside
+Steam is only supported through umu-launcher, which provides the Steam Runtime
+container.
+
+Decision:
+
+- Run Proton through pinned umu-launcher 1.4.4 (zipapp).
+- Install the zipapp in `$INSTALL_DIR/umu`. Generate two wrappers in
+  `$INSTALL_DIR/bin`: `autodesk_fusion_umu.sh` (sets `WINEPREFIX`, `PROTONPATH`,
+  `GAMEID` and executes the zipapp) and `autodesk_fusion_proton.sh` (accepts the
+  `proton run <exe>` shape used by the launchers).
+- Route prefix creation (`wineboot -u`), winetricks, client/WebView2 installers,
+  MSI extensions and registry imports through umu.
+- Download the Steam Runtime required by Proton into
+  `${XDG_DATA_HOME:-$HOME/.local/share}/umu` on first use (roughly 2–3 GB).
+  `--offline` cannot provision it.
+- Add a confirmed `umu` package group with the i386 architecture and 32-bit Mesa
+  GL packages (`libgl1-mesa-dri:i386`, `libglx-mesa0:i386`) plus `libzstd1`.
+- Record the umu data directory as an artifact and as an undo entry when this
+  installer creates it. `uninstall --remove-system-changes` removes it only when
+  no other registered installation uses it.
+- Keep the Python 3.12+ host interpreter for the umu zipapp (system first, pyenv
+  fallback) and keep the `python3`/`python` shims; the umu wrapper invokes the
+  shim by absolute path, so the old PATH-based Proton launcher hook is gone.
+
+Rejected:
+
+- Failing early and requiring `--runtime wine-fix`: leaves the advertised
+  standalone Proton path unusable on a supported system.
+- Requiring Steam: contradicts the standalone Proton feature and does not help
+  Ubuntu 22.04 users without Steam.
+- Building against an older SteamRT 3 SDK: GE-Proton 11 targets SteamRT 4 and the
+  build system/toolchain is not known to support the older SDK.
+
+Consequences:
+
+- First Proton use needs network access and 2–3 GB of extra space for the Steam
+  Runtime.
+- Docker remains required only for `build proton`, not for running Proton.
+- The generated launchers still export the old `STEAM_COMPAT_*` variables for
+  compatibility; the umu wrapper unsets them before invoking umu.
+
+Follow-ups:
+
+- [ ] Validate the umu Steam Runtime download and Proton prefix creation on Ubuntu 22.04
+- [ ] Validate winetricks, client installation, MSI extensions and registry imports through umu
+- [ ] Validate the umu path on Ubuntu 24.04 (system Python, no pyenv)
+- [x] Confirm the prebuilt GE-Proton archive contains `toolmanifest.vdf` and
+      `protonfixes/winetricks`
+
+### Decision: validate the Proton container contract before installing umu
+
+umu only runs Proton inside the Steam Runtime when the compatibility tool declares
+the runtime it needs. `CompatLayer.required_runtime` falls back to
+`RUNTIME_VERSIONS["host"]` when `require_tool_appid` is missing, and
+`_wrapped_cmd` then starts the tool with the host loader — the exact
+`GLIBC_2.38` failure on Ubuntu 22.04. The prebuilt archive was inspected
+(streamed out of the tarball): its `toolmanifest.vdf` declares
+`require_tool_appid "4183110"` (steamrt4), so umu 1.4.4 builds
+`steamrt4/_v2-entry-point --verb=waitforexitandrun -- <proton>/proton`, verified
+against the umu 1.4.4 sources with a stubbed runtime.
+
+Decision:
+
+- Parse `require_tool_appid` from the Proton runtime and map it to the umu
+  variant (`1391110`→`steamrt2`, `1628350`→`steamrt3`, `4183110`→`steamrt4`,
+  `4185400`→`steamrt4-arm64`). Fail the umu step with an explanation when the
+  field is missing or the appid is unknown, instead of ending up on the host
+  loader.
+- Record `umuRuntimeAppid` and `umuRuntimeVariant` in the manifest, print the
+  variant in `status` and verify it in `doctor` (including a mismatch warning
+  when the recorded variant differs from the Proton manifest).
+- Warn (not abort) when `/proc/sys/user/max_user_namespaces` is `0`, since
+  pressure-vessel cannot create the container then.
+- Keep `wineboot -u` as the prefix-creation command; it is forwarded to Proton
+  inside the container.
+
+Rejected:
+
+- Patching `toolmanifest.vdf` to add an appid: hides a broken runtime instead of
+  reporting it, and would diverge from what `--install-to-steam` copies.
+- Setting `RUNTIMEPATH`/`UMU_NO_PROTON` to force a runtime: umu only honours
+  those when `PROTONPATH` is unset, which would drop this specific Proton build.

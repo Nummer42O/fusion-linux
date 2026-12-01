@@ -24,6 +24,9 @@ function statusRun {
     local manifestPython=""
     local manifestPythonInterpreter=""
     local manifestPythonManaged=""
+    local manifestUmuVersion=""
+    local manifestUmuRuntime=""
+    local manifestUmuVariant=""
     local id
     local state
     local runtime
@@ -43,6 +46,9 @@ function statusRun {
         manifestPython="$(stateManifestGet pythonVersion "$manifestPath")"
         manifestPythonInterpreter="$(stateManifestGet pythonInterpreter "$manifestPath")"
         manifestPythonManaged="$(stateManifestGet pythonManaged "$manifestPath")"
+        manifestUmuVersion="$(stateManifestGet umuVersion "$manifestPath")"
+        manifestUmuRuntime="$(stateManifestGet umuRuntimePath "$manifestPath")"
+        manifestUmuVariant="$(stateManifestGet umuRuntimeVariant "$manifestPath")"
     fi
 
     if [[ -s "$afiRegistryFile" ]]; then
@@ -88,6 +94,9 @@ function statusRun {
         printf '"pythonVersion":"%s",' "$(jsonEscape "$manifestPython")"
         printf '"pythonInterpreter":"%s",' "$(jsonEscape "$manifestPythonInterpreter")"
         printf '"pythonManaged":"%s",' "$(jsonEscape "$manifestPythonManaged")"
+        printf '"umuVersion":"%s",' "$(jsonEscape "$manifestUmuVersion")"
+        printf '"umuRuntimePath":"%s",' "$(jsonEscape "$manifestUmuRuntime")"
+        printf '"umuRuntimeVariant":"%s",' "$(jsonEscape "$manifestUmuVariant")"
         printf '"manifestSteps":%s,' "${manifestSteps:-0}"
         printf '"manifestUndoActions":%s,' "${manifestUndo:-0}"
         printf '"installations":[%s],' "$registryJson"
@@ -116,6 +125,16 @@ function statusRun {
             printf 'Proton Python: %s (%s, %s)\n' \
                 "$manifestPython" "${manifestPythonManaged:-unknown}" \
                 "${manifestPythonInterpreter:-not recorded}"
+        fi
+        if [[ -n "$manifestUmuVersion" ]]; then
+            printf 'Proton runner: umu-launcher %s (%s)\n' \
+                "$manifestUmuVersion" "${manifestUmuRuntime:-not recorded}"
+            if [[ -n "$manifestUmuVariant" && -n "$manifestUmuRuntime" ]]; then
+                printf 'Steam Runtime: %s (%s)\n' \
+                    "$manifestUmuVariant" \
+                    "$([[ -f "$manifestUmuRuntime/$manifestUmuVariant/mtree.txt.gz" ]] \
+                        && printf 'installed' || printf 'downloaded on first launch')"
+            fi
         fi
         printf 'Recorded steps: %s\n' "${manifestSteps:-0}"
         printf 'Recorded undo actions: %s\n' "${manifestUndo:-0}"
@@ -158,6 +177,12 @@ function doctorRun {
     local manifestPrefix=""
     local manifestProton=""
     local manifestPython=""
+    local manifestUmuVersion=""
+    local manifestUmuRuntime=""
+    local manifestUmuVariant=""
+    local protonAppid=""
+    local protonVariant=""
+    local protonRuntimeDir=""
     local issues=0
     local id
     local state
@@ -182,6 +207,9 @@ function doctorRun {
         manifestPrefix="$(stateManifestGet prefix "$manifestPath")"
         manifestProton="$(stateManifestGet protonVersion "$manifestPath")"
         manifestPython="$(stateManifestGet pythonInterpreter "$manifestPath")"
+        manifestUmuVersion="$(stateManifestGet umuVersion "$manifestPath")"
+        manifestUmuRuntime="$(stateManifestGet umuRuntimePath "$manifestPath")"
+        manifestUmuVariant="$(stateManifestGet umuRuntimeVariant "$manifestPath")"
 
         if [[ "$manifestState" == "installed" ]]; then
             logSuccess "Manifest state is installed."
@@ -219,6 +247,47 @@ function doctorRun {
                 doctorCheck "Proton Python shim available" \
                     test -x "$afiInstallDir/bin/python3" \
                     || issues=$((issues + 1))
+                if [[ -n "$manifestUmuVersion" ]]; then
+                    doctorCheck "umu-launcher bundle available" \
+                        test -f "$afiInstallDir/umu/umu-run" \
+                        || issues=$((issues + 1))
+                    doctorCheck "umu-launcher wrapper available" \
+                        test -x "$afiInstallDir/bin/autodesk_fusion_umu.sh" \
+                        || issues=$((issues + 1))
+                    doctorCheck "Proton command wrapper available" \
+                        test -x "$afiInstallDir/bin/autodesk_fusion_proton.sh" \
+                        || issues=$((issues + 1))
+                    protonRuntimeDir="$afiRuntimeDir/${manifestProton:-$afiDefaultProtonVersion}"
+                    protonAppid="$(umuRequiredToolAppid "$protonRuntimeDir" || true)"
+                    protonVariant="$(umuRuntimeVariantForAppid "$protonAppid" || true)"
+                    if [[ -z "$protonAppid" ]]; then
+                        logWarn "Proton manifest declares no require_tool_appid; Proton would run on the host (glibc mismatch risk)."
+                        issues=$((issues + 1))
+                    elif [[ -z "$protonVariant" ]]; then
+                        logWarn "Unknown Steam Runtime appid in the Proton manifest: $protonAppid"
+                        issues=$((issues + 1))
+                    else
+                        logSuccess "Proton container runtime: $protonVariant (appid $protonAppid)"
+                        if [[ -n "$manifestUmuVariant" && "$manifestUmuVariant" != "$protonVariant" ]]; then
+                            logWarn "Recorded Steam Runtime '$manifestUmuVariant' differs from the Proton manifest '$protonVariant'."
+                            issues=$((issues + 1))
+                        fi
+                        if [[ -n "$manifestUmuRuntime" ]]; then
+                            if [[ -f "$manifestUmuRuntime/$protonVariant/mtree.txt.gz" ]]; then
+                                logSuccess "Steam Runtime installed: $manifestUmuRuntime/$protonVariant"
+                            else
+                                logInfo "Steam Runtime not downloaded yet: $manifestUmuRuntime/$protonVariant"
+                            fi
+                        fi
+                        if ! umuUserNamespacesAvailable; then
+                            logWarn "Unprivileged user namespaces are disabled; the Steam Runtime container may not start."
+                            issues=$((issues + 1))
+                        fi
+                    fi
+                else
+                    logWarn "No umu-launcher information recorded; reinstall to refresh."
+                    issues=$((issues + 1))
+                fi
                 ;;
         esac
     else

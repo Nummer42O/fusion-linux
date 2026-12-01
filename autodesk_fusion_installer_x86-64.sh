@@ -19,6 +19,7 @@ modules=(
     40_platform.sh
     50_deps.sh
     55_python.sh
+    56_umu.sh
     60_download.sh
     70_patch.sh
     80_build.sh

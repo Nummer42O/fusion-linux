@@ -110,6 +110,13 @@ afiPythonBuildPackages=(
     xz-utils
     zlib1g-dev
 )
+# Host packages umu-launcher and the Steam Runtime expect for Proton's 32-bit
+# graphics stack. The umu Python dependencies are bundled in its zipapp.
+afiUmuPackages=(
+    libgl1-mesa-dri:i386
+    libglx-mesa0:i386
+    libzstd1
+)
 
 function packagePlanReset {
     afiPackagePlanGroups=()
@@ -541,6 +548,14 @@ function depsPlanPython {
     done
 }
 
+function depsPlanUmu {
+    local package
+
+    for package in "${afiUmuPackages[@]}"; do
+        packagePlanAdd "umu" "$package" "umu-launcher / Steam Runtime host package"
+    done
+}
+
 function depsEnsureWineRuntime {
     if depsWineVersionAtLeast "11.1"; then
         logSuccess "System Wine is already 11.1 or newer."
@@ -628,6 +643,17 @@ function depsRunInstall {
             depsEnsureWineRuntime
             ;;
         proton)
+            if ! dpkg --print-foreign-architectures 2>/dev/null | grep -qx "i386"; then
+                systemAddArchitecture "i386"
+                systemAptUpdate
+            fi
+            depsPlanUmu
+            if ! packagePlanConfirm "umu" \
+                "Install the runtime packages for Proton (umu-launcher)?"; then
+                die "The umu-launcher runtime packages were declined." \
+                    "$afiExitError"
+            fi
+            systemAptInstall "umu" "${afiUmuPackages[@]}"
             pythonPlanBuildDeps
             ;;
     esac
