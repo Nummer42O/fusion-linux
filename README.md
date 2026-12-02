@@ -323,15 +323,16 @@ Send oauth2 code skipped. No SSO server is running.
 ```
 
 The vendor package (`Identity Manager <version> English-US 64-Bit (Windows)`,
-from Autodesk Account → *Products and services → Product Updates*) installs to
+the build the installer provisions is **1.19.2**, the same one Windows uses)
+installs to
 `C:\Program Files\Autodesk\AdskIdentityManager\<version>` with
 `quitOnIdleDelay = P0Y0M0DT0H5M0S` (five minutes) and registers
 `HKLM\SOFTWARE\Autodesk\AdskIdentityManager`. `AdskIdentitySDK` prefers that
 path, so Fusion uses the vendor copy — exactly as it does on Windows:
 
 ```
-Getting latest AdskIdentityManager path from registry: C:\Program Files\Autodesk\AdskIdentityManager\1.21.2.2
-Found SSO server app at .../1.21.2.2/AdskIdentityManager.exe
+Getting latest AdskIdentityManager path from registry: C:\Program Files\Autodesk\AdskIdentityManager\1.19.2.0
+Found SSO server app at .../1.19.2.0/AdskIdentityManager.exe
 ```
 
 `install --runtime proton` provisions it automatically: the payload is fetched

@@ -732,7 +732,9 @@ and `dds.autodesk.com` serves that path **without any authentication** (also
 mirrored on `efulfillment.autodesk.com`): `200 OK`, `Content-Length: 19821788`,
 xz magic, `Server: AkamaiNetStorage`. The archive holds exactly one file,
 `x64/AdskIdentityManager/AdskIdentityManager-Installer.exe` - the same
-InstallBuilder payload we installed by hand. This is the same class of link the
+InstallBuilder payload we installed by hand. Note the pinned UPI2 resolves to
+**1.19.2** (build 1.19.2.0, the version Windows runs); a newer Identity Manager
+needs a different UPI2, which has to be taken from its own package manifest. This is the same class of link the
 upstream project uses for the Fusion admin installer: version-pinned by a
 product UPI2, not by an account.
 
