@@ -122,6 +122,8 @@ assertContains "$protonPythonOutput" "would write the Proton runner" \
     "proton install dry-run umu wrapper"
 assertContains "$protonPythonOutput" "Steam Runtime container" \
     "proton install dry-run container runtime"
+assertContains "$protonPythonOutput" "would install the Autodesk Identity Manager" \
+    "proton install dry-run Identity Manager"
 pass "proton install Python/umu dry-run"
 
 pythonVersion="3.12.16"
@@ -581,6 +583,34 @@ if grep -qF "vendor Identity Manager not installed" "$diagInstall/logs/last-laun
 fi
 pass "diagnostics report the missing vendor Identity Manager"
 
+idmCheckPrefix="$tmpDir/idm-check-prefix"
+mkdir -p "$idmCheckPrefix/drive_c"
+idmCheckOutput="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$idmCheckPrefix"
+    installIdmCheck && printf 'installed' || true
+)"
+[[ -z "$idmCheckOutput" ]] || fail "installIdmCheck must reject a prefix without the vendor Identity Manager"
+mkdir -p "$idmCheckPrefix/drive_c/Program Files/Autodesk/AdskIdentityManager/1.21.2.2"
+printf '{}
+' >"$idmCheckPrefix/drive_c/Program Files/Autodesk/AdskIdentityManager/1.21.2.2/AdskIdentityManager.config"
+idmCheckOutput="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$idmCheckPrefix"
+    installIdmCheck && printf 'installed' || true
+)"
+[[ "$idmCheckOutput" == "installed" ]] || fail "installIdmCheck must accept an installed vendor Identity Manager"
+idmUrl="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/60_download.sh"
+    printf "%s" "$afiIdentityManagerUrl"
+)"
+assertContains "$idmUrl" "dds.autodesk.com/NetSWDLD/ODIS/prd/1.0/IDSDK/" \
+    "the Identity Manager must come from the public Autodesk CDN"
+pass "vendor Identity Manager step"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (
@@ -614,8 +644,9 @@ assertContains "$(cat "$launcherScript")" '"$startedAt"' \
     "the launcher must pass the start time to the diagnostics helper"
 assertContains "$(cat "$launcherScript")" "afi-launcher-version=" \
     "the launcher must carry a version marker so the install step can refresh it"
-assertContains "$(cat "$launcherScript")" "AFI_START_IDENTITY" \
-    "the launcher must support pre-starting the identity manager for the sign-in test"
+if grep -qF "AFI_START_IDENTITY" "$launcherScript"; then
+    fail "the launcher must not carry the obsolete AFI_START_IDENTITY workaround"
+fi
 assertContains "$(cat "$launcherScript")" "FusionLauncher.exe" \
     "the launcher must prefer the configured FusionLauncher.exe"
 assertContains "$(cat "$launcherScript")" "UMU_CONTAINER_NSENTER=1" \

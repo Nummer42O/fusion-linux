@@ -92,6 +92,7 @@ non-interactive switch; there is no separate `--non-interactive` flag.
 | `--proton-version V` | Proton build name; default `GE-Proton11-Fusion` |
 | `--runtime-source S` | `auto` (default), `prebuilt` or `build` |
 | `--runtime-dir DIR` | Where to store a standalone Proton runtime |
+| `--idm-installer FILE` | Install this Identity Manager package (tar.xz or .exe) instead of downloading it |
 | `--dir DIR` | Installation directory; default `$HOME/.autodesk_fusion` |
 | `--extensions LIST` | `all` or a comma-separated list of extension identifiers |
 | `--gpu GPU` | `auto` (default), `nvidia`, `amd` or `intel` |
@@ -333,20 +334,24 @@ Getting latest AdskIdentityManager path from registry: C:\Program Files\Autodesk
 Found SSO server app at .../1.21.2.2/AdskIdentityManager.exe
 ```
 
-Install it into the prefix (the installer is an InstallBuilder EXE, so it needs
-a display; it runs unattended in about 15 seconds):
+`install --runtime proton` provisions it automatically: the payload is fetched
+from Autodesk's public fulfilment CDN and installed unattended. The path is
+pinned by the component's UPI2, carries no account or token and is verified by
+SHA-256, exactly like the other pinned artefacts:
 
-```bash
-INSTALL_DIR="$HOME/.autodesk_fusion"
-"$INSTALL_DIR/bin/autodesk_fusion_launcher.sh"   # close Fusion first
-"$INSTALL_DIR/bin/autodesk_fusion_proton.sh" \
-    "$HOME/Downloads/extracted/x64/AdskIdentityManager/AdskIdentityManager-Installer.exe" \
-    --mode unattended
-"$INSTALL_DIR/bin/autodesk_fusion_launcher.sh"
+```
+https://dds.autodesk.com/NetSWDLD/ODIS/prd/1.0/IDSDK/DA0DAFFC-6DE7-399A-9FC9-0D1456C9D809/pkg.identity_manager.tar.xz
 ```
 
-`doctor` reports `Vendor Identity Manager installed`, or warns that Fusion falls
-back to the bundled copy. `last-launch.log` prints the same explanation.
+The archive holds a single file (`x64/AdskIdentityManager/AdskIdentityManager-Installer.exe`),
+which the installer runs with `--mode unattended`. This needs a display, so run
+the installation from your desktop session. To use a package you already have
+(Autodesk Account → Product Updates → *Identity Manager*, 220 MB) pass
+`--idm-installer FILE`; a `.exe` is used directly, a `tar.xz` is extracted first.
+
+The step is idempotent: it is skipped once
+`Program Files/Autodesk/AdskIdentityManager/<version>/AdskIdentityManager.config`
+exists, and it runs again after a `clean`-style reset or a new prefix.
 
 Do **not** edit `AdskIdentityManager.config` by hand: it is signed, and any
 change makes the identity manager log

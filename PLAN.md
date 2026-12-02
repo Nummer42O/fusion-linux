@@ -715,3 +715,41 @@ Launcher fixes that came out of the same session: it now reports a held lock via
 Fusion process remains — otherwise the lingering Identity Manager kept the
 wrapper and the lock alive. The watchdog matches `^C:.*Fusion` because the
 wrapper processes carry the executable path in their argv.
+
+### Follow-up: the Identity Manager payload is public (2026-12-02)
+
+Rather than requiring the user to fetch a 220 MB UCT package from Autodesk
+Account, the payload can be fetched directly. The package manifest inside the
+UCT installer names its own payload path:
+
+```
+<Identity><UPI2>{DA0DAFFC-6DE7-399A-9FC9-0D1456C9D809}</UPI2>
+<Payload><File>NetSWDLD/ODIS/prd/1.0/IDSDK/<UPI2>/pkg.identity_manager.tar.xz</File>
+         sizePacked="19821788" sizeUnpacked="24709864"
+```
+
+and `dds.autodesk.com` serves that path **without any authentication** (also
+mirrored on `efulfillment.autodesk.com`): `200 OK`, `Content-Length: 19821788`,
+xz magic, `Server: AkamaiNetStorage`. The archive holds exactly one file,
+`x64/AdskIdentityManager/AdskIdentityManager-Installer.exe` - the same
+InstallBuilder payload we installed by hand. This is the same class of link the
+upstream project uses for the Fusion admin installer: version-pinned by a
+product UPI2, not by an account.
+
+Decision: provision it automatically.
+
+- `afiIdentityManagerUrl`/`afiIdentityManagerSha256` are pinned in
+  `60_download.sh`, next to winetricks and the Fusion installer.
+- new `idm` step (after `overrides`, before `client`): fetch (or take
+  `--idm-installer`), extract, run `--mode unattended`, then verify
+  `Autodesk Identity Manager/*/AdskIdentityManager.config`. The step is skipped
+  when that file exists, so resumes stay cheap; it records the directory as an
+  artifact.
+- the step is Proton-only (the validated runtime) and requires a display, which
+  the installer now states instead of failing obscurely.
+- `AFI_START_IDENTITY` in the launcher is removed: it existed for the wrong
+diagnosis and no longer has a purpose.
+
+A caveat recorded for the future: the CDN exposes no directory listing (`404`
+on the IDSDK paths), so a new Identity Manager can only be picked up by bumping
+the pinned UPI2 and checksum deliberately.

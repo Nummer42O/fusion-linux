@@ -10,6 +10,16 @@ readonly afiFusionInstallerUrl="https://dl.appstreaming.autodesk.com/production/
 readonly afiWebView2Url="https://go.microsoft.com/fwlink/?linkid=2124701"
 readonly afiSiappdllUrl="$afiRepoUrl/files/extras/patched-dlls/siappdll.dll"
 
+# Identity Manager payload. Pinned by its UPI2 and served from Autodesk's public
+# fulfilment CDN (no account, no token - same class of link as the Fusion admin
+# installer). The archive holds exactly one file:
+#   x64/AdskIdentityManager/AdskIdentityManager-Installer.exe
+# Fusion's bundled copy exits one second after its last client, the vendor copy
+# keeps five minutes, which is what makes the browser sign-in callback land.
+readonly afiIdentityManagerName="pkg.identity_manager.tar.xz"
+readonly afiIdentityManagerUrl="https://dds.autodesk.com/NetSWDLD/ODIS/prd/1.0/IDSDK/DA0DAFFC-6DE7-399A-9FC9-0D1456C9D809/$afiIdentityManagerName"
+readonly afiIdentityManagerSha256="ee0d1f60ac0b2f9e4076ab55c70c5b344efa82ca0244dc9ffe7af9470ef6b1ef"
+
 readonly afiAllExtensionNames="CzechlocalizationforF360,HP3DPrintersforAutodesk®Fusion®,MarkforgedforAutodesk®Fusion®,OctoPrintforAutodesk®Fusion360™,UltimakerDigitalFactoryforAutodeskFusion360™"
 
 declare -A afiExtensionFiles=(

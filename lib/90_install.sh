@@ -675,6 +675,83 @@ function installClientCheck {
     [[ -n "$(find "$winePfx" -name 'Fusion360.exe' -print -quit 2>/dev/null || true)" ]]
 }
 
+
+# Path of the vendor Identity Manager config, if one is installed in the prefix.
+function installIdmConfigPath {
+    find "$winePfx/drive_c/Program Files/Autodesk/AdskIdentityManager" \
+        -name AdskIdentityManager.config -print -quit 2>/dev/null || true
+}
+
+# The vendor Identity Manager is what makes sign-in work: the bundled copy exits
+# one second after its last client. See README.
+function installIdmCheck {
+    [[ -n "$(installIdmConfigPath)" ]]
+}
+
+function installStepIdm {
+    local logDir="$afiInstallDir/logs"
+    local archive="$afiDownloadDir/$afiIdentityManagerName"
+    local source=""
+    local extractDir="$afiWorkDir/fusion-idm"
+    local installer=""
+    local idmConfig=""
+
+    if ((protonUmu != 1)); then
+        logInfo "Vendor Identity Manager: skipped (Proton runtime only)."
+        return 0
+    fi
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would install the Autodesk Identity Manager into $winePfx"
+        return 0
+    fi
+
+    if [[ -n "${optIdmInstaller:-}" ]]; then
+        source="$optIdmInstaller"
+        [[ -f "$source" ]] \
+            || die "The --idm-installer file does not exist: $source" "$afiExitError"
+    fi
+
+    if [[ -z "${DISPLAY:-}" ]]; then
+        die "Installing the Identity Manager needs a display (DISPLAY is not set)." \
+            "$afiExitError" \
+            "Run it from your desktop session, or pass --idm-installer."
+    fi
+
+    if [[ -z "$source" ]]; then
+        downloadFetch "$afiIdentityManagerName" "$afiIdentityManagerUrl" \
+            "$afiDownloadDir" "$afiIdentityManagerSha256"
+        source="$archive"
+    fi
+
+    installer="$source"
+    if [[ "$source" != *.exe ]]; then
+        rm -rf -- "$extractDir"
+        ensureDir "$extractDir"
+        tar -xJf "$source" -C "$extractDir" \
+            || die "Could not extract the Identity Manager payload." "$afiExitError"
+        installer="$extractDir/x64/AdskIdentityManager/AdskIdentityManager-Installer.exe"
+        [[ -f "$installer" ]] \
+            || die "The Identity Manager payload does not contain the installer." "$afiExitError"
+    fi
+
+    logInfo "Installing the Autodesk Identity Manager (unattended)..."
+    if ! timeout -k 2m 10m "$umuRunPath" "$installer" --mode unattended \
+        >>"$logDir/idm-install.log" 2>&1; then
+        die "The Identity Manager installer failed." "$afiExitError" \
+            "See $logDir/idm-install.log"
+    fi
+
+    idmConfig="$(installIdmConfigPath)"
+    [[ -n "$idmConfig" ]] \
+        || die "The Identity Manager did not install itself." "$afiExitError" \
+            "See $logDir/idm-install.log"
+
+    stateRecordArtifact "$(dirname "$idmConfig")"
+    summaryAddNote "Vendor Identity Manager installed (sign-in can complete)"
+    logSuccess "Vendor Identity Manager installed"
+}
+
 function installStepClient {
     local logDir="$afiInstallDir/logs"
     local installer
@@ -849,7 +926,7 @@ function newerThanStart {
         fi
     else
         printf "\n== no Identity Services activity after this launch started ==\n"
-        printf "Fusion may be waiting for the Autodesk Identity Manager; try AFI_START_IDENTITY=1.\n"
+        printf "Fusion may be waiting for the vendor Identity Manager (see README).\n"
     fi
 
     # The bundled Identity Manager quits one second after its last client
@@ -951,20 +1028,6 @@ function installWriteLauncher {
         printf '    fi\n'
         printf 'fi\n\n'
         printf 'startedAt="$(date -Iseconds)"\n'
-        printf 'if [[ "${AFI_START_IDENTITY:-0}" == "1" ]]; then\n'
-        printf '    idmExe="$(find "$WINEPREFIX" -path "*Autodesk Identity Manager/AdskIdentityManager.exe" -print -quit 2>/dev/null)"\n'
-        printf '    if [[ -n "$idmExe" ]]; then\n'
-        printf '        echo "Starting the Autodesk Identity Manager (AFI_START_IDENTITY=1) ..." >&2\n'
-        printf '        if [[ -n "$PROTON" ]]; then\n'
-        printf '            "$PROTON" run "$idmExe" >>%q 2>&1 &\n' "$afiInstallDir/logs/identity-manager.log"
-        printf '        else\n'
-        printf '            "$WINE" "$idmExe" >>%q 2>&1 &\n' "$afiInstallDir/logs/identity-manager.log"
-        printf '        fi\n'
-        printf '        sleep 5\n'
-        printf '    else\n'
-        printf '        echo "AdskIdentityManager.exe was not found; continuing without it." >&2\n'
-        printf '    fi\n'
-        printf 'fi\n\n'
         printf 'if [[ -n "$PROTON" ]]; then\n'
         printf "    PATH=%q:\$PATH\n" "$afiInstallDir/bin"
         printf '    export PATH\n'
@@ -1223,6 +1286,7 @@ function installRun {
     stepRegister "prefix" "" "installStepPrefix" ""
     stepRegister "winetricks" "" "installStepWinetricks" ""
     stepRegister "overrides" "installOverridesCheck" "installStepOverrides" ""
+    stepRegister "idm" "installIdmCheck" "installStepIdm" ""
     stepRegister "client" "installClientCheck" "installStepClient" ""
     stepRegister "extensions" "" "installStepExtensions" ""
     stepRegister "desktop" "installDesktopCheck" "installStepDesktop" ""
@@ -1239,6 +1303,7 @@ function installRun {
     stepRun "prefix"
     stepRun "winetricks"
     stepRun "overrides"
+    stepRun "idm"
     stepRun "client"
     stepRun "extensions"
     stepRun "desktop"

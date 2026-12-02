@@ -25,6 +25,7 @@ optRuntime=""
 optProtonVersion=""
 optRuntimeSource="auto"
 optRuntimeDir=""
+optIdmInstaller=""
 optInstallDir=""
 optExtensions=""
 optGpu="auto"
@@ -84,6 +85,7 @@ install options:
   --proton-version V   Proton build name (default: GE-Proton11-Fusion)
   --runtime-source S   auto | prebuilt | build (default: auto)
   --runtime-dir DIR    Where the runtime is stored
+  --idm-installer FILE Install this Identity Manager package instead of downloading it
   --dir DIR            Installation directory
   --extensions LIST    "all" or a comma-separated list of extensions
   --gpu GPU            auto | nvidia | amd | intel (default: auto)
@@ -240,6 +242,12 @@ function cliParse {
                 cliTakeValue "$arg" "${2-}" \
                     || cliUsageError "--runtime-dir requires a value."
                 optRuntimeDir="$cliValue"
+                shift "$cliConsumed"
+                ;;
+            --idm-installer|--idm-installer=*)
+                cliTakeValue "$arg" "${2-}" \
+                    || cliUsageError "--idm-installer requires a value."
+                optIdmInstaller="$cliValue"
                 shift "$cliConsumed"
                 ;;
             --dir|--dir=*)
