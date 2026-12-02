@@ -664,3 +664,54 @@ Rejected alternatives:
 - Fetching AdSSO from Autodesk's public endpoints: the ODIS update feed
   (`emsfs.autodesk.com/utility/odis/1/update/prd/update.xml`) only lists ODIS
   installers, and component payloads are token-gated (`dds.autodesk.com`).
+
+### Root cause: the callback never reached the running container (2026-12-02)
+
+Supersedes “Browser sign-in: the missing AdSSO server” and “AdSSO is not in any
+obtainable package”. AdSSO was a red herring: `[IdIPCServer WARN] AdSSO server
+app does not found` appears every 30 s on a **working** Windows machine too, and
+no `AdSSO.exe` exists there either. Comparing against that machine's disk
+(mounted read-only) gave the real picture.
+
+Three independent blockers:
+
+1. **Wrong Identity Manager.** Fusion's bundled copy ships
+   `quitOnIdleDelay = P0Y0M0DT0H0M1S` (one second); the vendor package ships
+   `P0Y0M0DT0H5M0S` (five minutes). The SSO server therefore died between the
+   browser launch and the callback. A/B on the same prefix, same start-up:
+   1 s → gone at t+40 s, 5 min → alive at t+100 s. Windows uses the vendor copy
+   via `HKLM\SOFTWARE\Autodesk\AdskIdentityManager`; installing the vendor
+   package makes `AdskIdentitySDK` pick it up the same way.
+2. **No second container.** The `adskidmgr` handler ran through
+   `umu` → a new pressure-vessel container, which hangs while Fusion's container
+   is up (reproducible with `cmd.exe`). Two handler processes sat stuck for
+   minutes holding a valid code, which is why “the browser did nothing”.
+3. **umu's own re-entry does not match.** `UMU_CONTAINER_NSENTER=1` makes umu
+   look for `com.steampowered.App<md5(prefix)>` while the container publishes
+   `com.steampowered.App0`; it retries five times and then starts a second
+   container. Our handler therefore queries `steam-runtime-launch-client --list`
+   itself and calls `--bus-name=<found> -- <runtime>/proton runinprefix …`
+   directly.
+
+Verification (Ideapad, 2026-12-02 15:26): `Sending oauth2 code signal to all 1
+SSO server processes` → `Custom uri query signal received from another process
+through AdOAuth2Code-1488` → `GetOAuth2AccessToken … Succeeded, status = 1000`
+and Fusion's AppLog `IDSDK immediatly returned success in sign-in dialog`,
+`login end`.
+
+Lessons that cost time and are recorded here so they are not repeated:
+
+- `AdskIdentityManager.config` is **signed**; editing it logs
+  `Verification failed … BCryptVerifySignature failed: 0xc000a000` and makes the
+  identity manager spin. Never patch it.
+- `find -name steam-runtime-launch-client` returns the **arm64** binary first on
+  x86-64; select `pressure-vessel` vs `pressure-vessel-arm64` by `uname -m`.
+- Inside the container the **real Proton** must be used. Passing our umu wrapper
+  starts yet another container instead of re-entering.
+
+Launcher fixes that came out of the same session: it now reports a held lock via
+`notify-send`/`zenity` (a second start used to exit 6 silently, which looked like
+“the desktop file does nothing”), and it ends the session about 10 s after no
+Fusion process remains — otherwise the lingering Identity Manager kept the
+wrapper and the lock alive. The watchdog matches `^C:.*Fusion` because the
+wrapper processes carry the executable path in their argv.

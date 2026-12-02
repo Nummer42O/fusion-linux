@@ -852,14 +852,20 @@ function newerThanStart {
         printf "Fusion may be waiting for the Autodesk Identity Manager; try AFI_START_IDENTITY=1.\n"
     fi
 
-    # Fusion ships only AdSSOServices.dll; the AdSSO.exe server comes from a separate
-    # Autodesk component. Without it the browser sign-in callback cannot be exchanged.
-    adSSO="$(find "${WINEPREFIX:-/nonexistent}/drive_c" -iname AdSSO.exe -print -quit 2>/dev/null || true)"
-    if [[ -n "${WINEPREFIX:-}" && -z "$adSSO" ]]; then
-        printf "\n== Autodesk SSO component missing ==\n"
-        printf "AdSSO.exe (Autodesk Single Sign-On component) is not installed in this prefix.\n"
-        printf "Without it the Identity Manager drops the browser callback and Fusion stays at\n"
-        printf "the sign-in prompt. See README, section \"Sign-in requires AdSSO\".\n"
+    # The bundled Identity Manager quits one second after its last client
+    # disconnected, so the browser callback usually finds no server. The
+    # vendor-installed Identity Manager (registered under
+    # HKLM\SOFTWARE\Autodesk\AdskIdentityManager) keeps a five-minute idle delay
+    # and is what Fusion uses on Windows.
+    idmConfig="$(find "${WINEPREFIX:-/nonexistent}/drive_c/Program Files/Autodesk/AdskIdentityManager" \
+        -name AdskIdentityManager.config -print -quit 2>/dev/null || true)"
+    if [[ -n "${WINEPREFIX:-}" && -z "$idmConfig" ]]; then
+        printf "\n== vendor Identity Manager not installed ==\n"
+        printf "Fusion falls back to its bundled Identity Manager, which exits one second after\n"
+        printf "its last client, so the browser callback arrives with no server left. Install the\n"
+        printf "Autodesk Identity Manager package into the prefix; Fusion picks it up through\n"
+        printf "HKLM\\\\SOFTWARE\\\\Autodesk\\\\AdskIdentityManager. See README, section\n"
+        printf "\"Sign-in needs the vendor Identity Manager\".\n"
     fi
 
     # Autodesk helpers that can outlive Fusion and confuse the next launch

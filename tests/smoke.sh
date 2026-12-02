@@ -344,16 +344,16 @@ assertContains "$cleanDoctorOutput" "No legacy bcp47langs override" \
     "doctor must accept a prefix without the legacy override"
 pass "doctor reports the legacy bcp47langs override"
 
-ssoDoctorOutput="$("$installer" doctor --dir "$doctorInstall" 2>&1 || true)"
-assertContains "$ssoDoctorOutput" "AdSSO.exe is missing" \
-    "doctor must flag the missing AdSSO component"
-mkdir -p "$doctorInstall/protonprefix/pfx/drive_c/Program Files/Autodesk/Autodesk AdSSO"
-printf 'MZ' \
-    >"$doctorInstall/protonprefix/pfx/drive_c/Program Files/Autodesk/Autodesk AdSSO/AdSSO.exe"
-ssoDoctorOutput="$("$installer" doctor --dir "$doctorInstall" 2>&1 || true)"
-assertContains "$ssoDoctorOutput" "Autodesk SSO component present" \
-    "doctor must accept an installed AdSSO component"
-pass "doctor reports the AdSSO sign-in component"
+idmDoctorOutput="$("$installer" doctor --dir "$doctorInstall" 2>&1 || true)"
+assertContains "$idmDoctorOutput" "Vendor Identity Manager missing" \
+    "doctor must flag the missing vendor Identity Manager"
+mkdir -p "$doctorInstall/protonprefix/pfx/drive_c/Program Files/Autodesk/AdskIdentityManager/1.21.2.2"
+printf '{}\n' \
+    >"$doctorInstall/protonprefix/pfx/drive_c/Program Files/Autodesk/AdskIdentityManager/1.21.2.2/AdskIdentityManager.config"
+idmDoctorOutput="$("$installer" doctor --dir "$doctorInstall" 2>&1 || true)"
+assertContains "$idmDoctorOutput" "Vendor Identity Manager installed" \
+    "doctor must accept an installed vendor Identity Manager"
+pass "doctor reports the vendor Identity Manager"
 
 doctorOptionsDir="$doctorInstall/protonprefix/pfx/drive_c/users/steamuser/AppData/Local/Autodesk/Neutron Platform/Options"
 mkdir -p "$doctorOptionsDir"
@@ -564,21 +564,22 @@ assertContains "$(cat "$diagInstall/logs/last-launch.log")" \
     "the diagnostics bundle must report missing identity activity"
 pass "diagnostics ignore logs from earlier runs"
 
-ssoPrefix="$tmpDir/sso-prefix"
-mkdir -p "$ssoPrefix/drive_c"
-WINEPREFIX="$ssoPrefix" "$diagInstall/bin/autodesk_fusion_diagnostics.sh" 5 \
+idmPrefix="$tmpDir/idm-prefix"
+mkdir -p "$idmPrefix/drive_c"
+WINEPREFIX="$idmPrefix" "$diagInstall/bin/autodesk_fusion_diagnostics.sh" 5 \
     "/prefix/Fusion360.exe" >/dev/null 2>&1
 assertContains "$(cat "$diagInstall/logs/last-launch.log")" \
-    "Autodesk SSO component missing" \
-    "the diagnostics bundle must report the missing AdSSO component"
-mkdir -p "$ssoPrefix/drive_c/Program Files/Autodesk/Autodesk AdSSO"
-printf 'MZ' >"$ssoPrefix/drive_c/Program Files/Autodesk/Autodesk AdSSO/AdSSO.exe"
-WINEPREFIX="$ssoPrefix" "$diagInstall/bin/autodesk_fusion_diagnostics.sh" 5 \
+    "vendor Identity Manager not installed" \
+    "the diagnostics bundle must report the missing vendor Identity Manager"
+mkdir -p "$idmPrefix/drive_c/Program Files/Autodesk/AdskIdentityManager/1.21.2.2"
+printf '{}\n' \
+    >"$idmPrefix/drive_c/Program Files/Autodesk/AdskIdentityManager/1.21.2.2/AdskIdentityManager.config"
+WINEPREFIX="$idmPrefix" "$diagInstall/bin/autodesk_fusion_diagnostics.sh" 5 \
     "/prefix/Fusion360.exe" >/dev/null 2>&1
-if grep -qF "Autodesk SSO component missing" "$diagInstall/logs/last-launch.log"; then
-    fail "the diagnostics bundle must not report AdSSO missing when it is installed"
+if grep -qF "vendor Identity Manager not installed" "$diagInstall/logs/last-launch.log"; then
+    fail "the diagnostics bundle must not report the Identity Manager missing when it is installed"
 fi
-pass "diagnostics report the missing AdSSO component"
+pass "diagnostics report the missing vendor Identity Manager"
 
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"

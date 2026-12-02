@@ -188,7 +188,7 @@ function doctorRun {
     local fusionOptions=""
     local fusionDriver=""
     local fusionWebView=""
-    local fusionAdSSO=""
+    local fusionIdmConfig=""
     local issues=0
     local id
     local state
@@ -342,11 +342,12 @@ function doctorRun {
                 logSuccess "No legacy bcp47langs override"
             fi
 
-            fusionAdSSO="$(find "$manifestPrefix/drive_c" -iname 'AdSSO.exe' -print -quit 2>/dev/null || true)"
-            if [[ -n "$fusionAdSSO" ]]; then
-                logSuccess "Autodesk SSO component present (AdSSO.exe)"
+            fusionIdmConfig="$(find "$manifestPrefix/drive_c/Program Files/Autodesk/AdskIdentityManager" \
+                -name 'AdskIdentityManager.config' -print -quit 2>/dev/null || true)"
+            if [[ -n "$fusionIdmConfig" ]]; then
+                logSuccess "Vendor Identity Manager installed (sign-in can complete)"
             else
-                logWarn "AdSSO.exe is missing; the browser sign-in cannot complete (see README)."
+                logWarn "Vendor Identity Manager missing; Fusion uses its bundled copy, which quits after 1s (see README)."
                 issues=$((issues + 1))
             fi
         fi

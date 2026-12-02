@@ -300,54 +300,83 @@ prefix.
 The generated launcher prefers `FusionLauncher.exe` when its ini is configured
 and falls back to `Fusion360.exe` otherwise.
 
-#### Sign-in requires AdSSO
+#### Sign-in needs the vendor Identity Manager
 
-A browser sign-in cannot complete on a fresh installation: Fusion ships only
-`AdSSOServices.dll`, while the component that exchanges the authorization code —
-`AdSSO.exe` (Autodesk Single Sign-On component) — is a **separate Autodesk
-product** (`C:\Program Files\Autodesk\Autodesk AdSSO\`, distributed as
-`AdSSO.msi`). The webdeploy payload, the cached MSIs and the 40 MB
-`webdeploy/meta/registry` database do not contain it, and under Wine no Autodesk
-Access/ODIS bootstrap runs that would install it.
+A browser sign-in only completes with the **Identity Manager installed as a
+separate package** in the prefix. Fusion ships its own copy of the Identity
+Manager (`webdeploy/production/<hash>/Autodesk Identity Manager`), but that copy
+ships `AdskIdentityManager.config` with
 
-The visible symptom is that the browser completes the login, the
-`adskidmgr://login?code=…` callback is delivered, and Fusion stays on “Sign in”.
-The identity log then shows the exact reason:
+```
+"quitOnIdle": true
+"quitOnIdleDelay": "P0Y0M0DT0H0M1S"     <- one second
+```
+
+so the SSO server exits about a second after its last client disconnects. The
+browser login takes longer than that, so the callback arrives when no server is
+listening and the code is dropped:
 
 ```
 Custom URI: Found valid http route: /login
 Send oauth2 code skipped. No SSO server is running.
 ```
 
-`doctor` reports `AdSSO.exe is missing`, and `last-launch.log` prints the same
-explanation together with the relevant `IdServices.log` lines.
+The vendor package (`Identity Manager <version> English-US 64-Bit (Windows)`,
+from Autodesk Account → *Products and services → Product Updates*) installs to
+`C:\Program Files\Autodesk\AdskIdentityManager\<version>` with
+`quitOnIdleDelay = P0Y0M0DT0H5M0S` (five minutes) and registers
+`HKLM\SOFTWARE\Autodesk\AdskIdentityManager`. `AdskIdentitySDK` prefers that
+path, so Fusion uses the vendor copy — exactly as it does on Windows:
 
-If you have `AdSSO.msi` (Autodesk Account portal, or copied from a Windows
-installation), install it into the prefix and restart Fusion:
+```
+Getting latest AdskIdentityManager path from registry: C:\Program Files\Autodesk\AdskIdentityManager\1.21.2.2
+Found SSO server app at .../1.21.2.2/AdskIdentityManager.exe
+```
+
+Install it into the prefix (the installer is an InstallBuilder EXE, so it needs
+a display; it runs unattended in about 15 seconds):
 
 ```bash
 INSTALL_DIR="$HOME/.autodesk_fusion"
-"$INSTALL_DIR/bin/autodesk_fusion_proton.sh" msiexec /i \
-    'Z:\home\YOUR_USER\Downloads\AdSSO.msi' /qn
+"$INSTALL_DIR/bin/autodesk_fusion_launcher.sh"   # close Fusion first
+"$INSTALL_DIR/bin/autodesk_fusion_proton.sh" \
+    "$HOME/Downloads/extracted/x64/AdskIdentityManager/AdskIdentityManager-Installer.exe" \
+    --mode unattended
 "$INSTALL_DIR/bin/autodesk_fusion_launcher.sh"
 ```
 
-Adjust the `Z:` path to the real location of the MSI. Nothing else in the
-installation needs to change — the Identity Manager and Fusion already talk to
-each other (heartbeats appear in `IdServices.log`); only the SSO server process
-is absent.
+`doctor` reports `Vendor Identity Manager installed`, or warns that Fusion falls
+back to the bundled copy. `last-launch.log` prints the same explanation.
 
-Upgrading the Identity Manager does **not** remove this dependency. Everything we
-could reach without a Windows machine was checked and contains no `adsso` file:
-the Fusion installer, the Identity Manager 1.21.2 package, Autodesk Shared
-Components 2027, Autodesk Access (ODIS) and Desktop Connector 2027 (the largest
-Autodesk component carrier, including its ODIS/Access subsystem). Installing
-Identity Manager 1.21.2 into the prefix keeps the same behaviour: `SSO Server is
-ready`, then `[IdIPCServer WARN] AdSSO server app does not found` and
-`Send oauth2 code skipped. No SSO server is running.` The single practical source
-is a Windows machine with any Autodesk product installed
-(`C:\Program Files\Autodesk\Autodesk AdSSO\`, or the cached `AdSSO.msi` in
-`C:\Windows\Installer`).
+Do **not** edit `AdskIdentityManager.config` by hand: it is signed, and any
+change makes the identity manager log
+`Verification failed … BCryptVerifySignature failed: 0xc000a000`.
+
+##### The callback must reach the running container
+
+Even with the vendor Identity Manager, the `adskidmgr://` callback has to reach
+the container Fusion runs in. A second `umu` invocation cannot start while
+Fusion's container is up — it hangs during container startup, whatever the
+executable (reproducible with `cmd.exe`). The generated
+`bin/autodesk_fusion_idm.sh` therefore looks up the container's D-Bus name with
+`steam-runtime-launch-client --list` and runs the Identity Manager inside the
+existing container:
+
+```
+steam-runtime-launch-client --bus-name=com.steampowered.App0 -- \
+    <runtime>/proton runinprefix .../AdskIdentityManager.exe 'adskidmgr:/login?code=…'
+```
+
+The launcher exports `UMU_CONTAINER_NSENTER=1` so the container publishes that
+bus name. A successful callback looks like this in `IdServices.log`:
+
+```
+Sending oauth2 code signal to all 1 SSO server processes
+Custom uri query signal received from another process through AdOAuth2Code-<pid>
+```
+
+Everything after that is Fusion's own token exchange (`GetOAuth2AccessToken …
+Succeeded, status = 1000`).
 
 ### `uninstall`
 
