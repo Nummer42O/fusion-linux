@@ -517,3 +517,35 @@ Decision:
 To test: run the launcher with `AFI_START_IDENTITY=1` on the Ideapad and check
 whether Fusion passes "Initializing" and reaches sign-in; if the identity manager
 alone is not enough, compare `FusionLauncher.exe` with `Fusion360.exe`.
+
+### Root cause: the webdeploy streamer never completed
+
+Deep dive on the Ideapad (2026-12-02) closed the loop:
+
+- `FusionClientInstaller.exe` is a self-extracting bootstrap for the webdeploy
+  streamer (`streamer.exe`). A silent pass (`--quiet`) can finish while the
+  streamer is incomplete: `FusionLauncher.exe.ini` stayed the 154-byte
+  "place-holder" text and the production tree was missing ~11,600 files.
+  `FusionLauncher.exe` reported "Error Launching Streamed Application", and
+  `Fusion360.exe` stopped at "Loading additional modules".
+- Running the installer **without `--quiet`** opened "Autodesk Application
+  Installer" (streamer.exe); the streamer repaired the tree (89,032 → 100,695
+  files) and rewrote the ini
+  (`cmd = …39e8a3d5…\Fusion360.exe`, `global = True`).
+- Fusion then reached the sign-in dialog (`Ns::BaseAuth::…login START`,
+  `QTSignInDialog`, `HEAD 200`), so the earlier "identity stall" was a symptom of
+  the incomplete installation, not an identity problem.
+- The intermittent `NsTypes10` crash at "Application Ready" still occurred once
+  in between; it is independent of this and remains intermittent.
+
+Decision:
+
+- `installStepClient` verifies `FusionLauncher.exe.ini` after the two silent
+  passes. When it is still a placeholder it runs the installer without `--quiet`
+  (30-minute timeout), waits up to 60 seconds for the ini, and fails clearly
+  otherwise.
+- The launcher prefers `FusionLauncher.exe` when the ini is configured and falls
+  back to `Fusion360.exe`.
+- `afiLauncherVersion` is 4 so existing installs refresh the launcher.
+- `last-launch.log` lists leftover Autodesk helpers (`ADPClientService`,
+  `AdskIdentityManager`, `FusionLauncher`, `streamer.exe`).

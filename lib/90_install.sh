@@ -639,10 +639,42 @@ function installCopyGpuOptions {
     done
 }
 
+# The webdeploy streamer writes FusionLauncher.exe.ini once it has finished
+# installing/repairing the production tree. A placeholder .ini means the
+# streamer never completed: Fusion then starts but cannot get past
+# "Loading additional modules".
+function installLauncherIniPath {
+    find "$winePfx" -name 'FusionLauncher.exe.ini' -printf '%T+ %p\n' 2>/dev/null \
+        | sort -r | head -n1 | sed -r 's/^[^ ]+ //' || true
+}
+
+function installLauncherConfigured {
+    local ini
+    local text
+    local size
+
+    ini="$(installLauncherIniPath)"
+    [[ -n "$ini" && -f "$ini" ]] || return 1
+
+    if command -v iconv >/dev/null 2>&1; then
+        text="$(iconv -f UTF-16 -t UTF-8 "$ini" 2>/dev/null || true)"
+        [[ -n "$text" ]] || return 1
+        [[ "${text,,}" != *"place-holder"* ]] || return 1
+        [[ "$text" == *"cmd = "* ]] || return 1
+        return 0
+    fi
+
+    # Without iconv the placeholder (154 bytes) is still distinguishable from a
+    # configured launcher config by size.
+    size="$(stat -c '%s' "$ini" 2>/dev/null || printf '0')"
+    ((size > 200))
+}
+
 function installStepClient {
     local logDir="$afiInstallDir/logs"
     local installer
     local fusionExe
+    local wait
 
     if ((optDryRun == 1)); then
         logInfo "[dry-run] would install the Fusion client into $winePfx"
@@ -678,6 +710,31 @@ function installStepClient {
             >>"$logDir/FusionClientInstaller_2.log" 2>&1; then
             logWarn "The second Fusion client installation pass did not exit cleanly."
         fi
+    fi
+
+    if ! installLauncherConfigured; then
+        logWarn "The silent installer passes did not configure the Fusion launcher."
+        logInfo "Running the Autodesk Application Installer once without --quiet so the streamer can finish..."
+        if ((protonUmu == 1)); then
+            timeout -k 5m 30m "$umuRunPath" "$installer" \
+                >>"$logDir/FusionClientInstaller_3.log" 2>&1 \
+                || logWarn "The visible Autodesk Application Installer pass did not exit cleanly."
+        else
+            timeout -k 5m 30m "$wineBin" "$installer" \
+                >>"$logDir/FusionClientInstaller_3.log" 2>&1 \
+                || logWarn "The visible Autodesk Application Installer pass did not exit cleanly."
+        fi
+
+        # The streamer writes the launcher configuration shortly after it exits.
+        for ((wait = 0; wait < 10; wait++)); do
+            installLauncherConfigured && break
+            sleep 6
+        done
+    fi
+
+    if ! installLauncherConfigured; then
+        die "The Autodesk installer did not configure the Fusion launcher." "$afiExitError" \
+            "See $logDir/FusionClientInstaller_3.log and the webdeploy streamer log inside $winePfx."
     fi
 
     fusionExe="$(find "$winePfx" -name 'Fusion360.exe' -print -quit 2>/dev/null || true)"
@@ -786,6 +843,12 @@ function newerThanStart {
         printf "\n== no Identity Services activity after this launch started ==\n"
         printf "Fusion may be waiting for the Autodesk Identity Manager; try AFI_START_IDENTITY=1.\n"
     fi
+
+    # Autodesk helpers that can outlive Fusion and confuse the next launch
+    helpers="$(pgrep -af "[A]DPClientService|[A]dskIdentityManager|[F]usionLauncher|[s]treamer.exe" 2>/dev/null | head -n 10 || true)"
+    if [[ -n "$helpers" ]]; then
+        printf "\n== Autodesk helper processes still running ==\n%s\n" "$helpers"
+    fi
 } >"$bundle" 2>/dev/null
 
 printf "Fusion exited with code %s\n" "$exitCode" >&2
@@ -831,10 +894,22 @@ function installWriteLauncher {
         printf 'USER=%q\n' "$wineUser"
         printf 'export USER\n\n'
         printf '# afi-launcher-version=%s\n' "$afiLauncherVersion"
-        printf 'LAUNCHER="$(find "$WINEPREFIX" -name Fusion360.exe -printf "%%T+ %%p\\n" | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'
+        printf 'LAUNCHER=""\n'
+        printf 'launcherIni="$(find "$WINEPREFIX" -name FusionLauncher.exe.ini -printf "%%T+ %%p\\n" 2>/dev/null | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'
+        printf 'if [[ -n "$launcherIni" ]] && command -v iconv >/dev/null 2>&1; then\n'
+        printf '    if ! iconv -f UTF-16 -t UTF-8 "$launcherIni" 2>/dev/null | grep -qi "place-holder"; then\n'
+        printf '        launcherExe="$(dirname "$launcherIni")/FusionLauncher.exe"\n'
+        printf '        if [[ -f "$launcherExe" ]]; then\n'
+        printf '            LAUNCHER="$launcherExe"\n'
+        printf '        fi\n'
+        printf '    fi\n'
+        printf 'fi\n'
+        printf 'if [[ -z "$LAUNCHER" ]]; then\n'
+        printf '    LAUNCHER="$(find "$WINEPREFIX" -name Fusion360.exe -printf "%%T+ %%p\\n" 2>/dev/null | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'
+        printf 'fi\n'
         printf 'status=0\n'
         printf 'if [[ -z "$LAUNCHER" ]]; then\n'
-        printf '    echo "Fusion360.exe was not found in $WINEPREFIX" >&2\n'
+        printf '    echo "Neither FusionLauncher.exe nor Fusion360.exe was found in $WINEPREFIX" >&2\n'
         printf '    exit 1\n'
         printf 'fi\n\n'
         printf 'if command -v flock >/dev/null 2>&1; then\n'

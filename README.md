@@ -274,7 +274,28 @@ AFI_START_IDENTITY=1 ~/.autodesk_fusion/bin/autodesk_fusion_launcher.sh
 That starts `AdskIdentityManager.exe` through the runtime in the background,
 waits five seconds and then launches Fusion, logging to
 `logs/identity-manager.log`. `last-launch.log` records the
-`Identity Services/Log/IdServices.log` tail, or states that there was none.
+`Identity Services/Log/IdServices.log` tail, or states that there was none. After
+a completed streamer repair Fusion reaches sign-in on its own, so the flag is a
+diagnostic rather than a requirement.
+
+#### Client installation and the webdeploy streamer
+
+`FusionClientInstaller.exe` is a self-extracting bootstrap for Autodesk's
+webdeploy streamer (`streamer.exe`). The streamer installs or repairs the
+production tree and writes `FusionLauncher.exe.ini`; only then is Fusion
+launchable. A silent pass (`--quiet`) can finish while the streamer is still
+incomplete: the ini stays the 154-byte “place-holder” text, the production tree
+is missing components and Fusion stops at “Loading additional modules”.
+
+The client step therefore verifies the launcher configuration after the two
+silent passes and, when it is still missing, runs the installer once
+**without `--quiet`** — the “Autodesk Application Installer” window — and waits
+for the ini to appear. If it never does, the step fails and points at
+`logs/FusionClientInstaller_3.log` and the streamer log inside the prefix. A
+repair can take 15 minutes or more.
+
+The generated launcher prefers `FusionLauncher.exe` when its ini is configured
+and falls back to `Fusion360.exe` otherwise.
 
 ### `uninstall`
 

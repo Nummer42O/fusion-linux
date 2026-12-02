@@ -579,6 +579,8 @@ assertContains "$(cat "$launcherScript")" "afi-launcher-version=" \
     "the launcher must carry a version marker so the install step can refresh it"
 assertContains "$(cat "$launcherScript")" "AFI_START_IDENTITY" \
     "the launcher must support pre-starting the identity manager for the sign-in test"
+assertContains "$(cat "$launcherScript")" "FusionLauncher.exe" \
+    "the launcher must prefer the configured FusionLauncher.exe"
 
 desktopCheckOutput="$(
     source "$baseDir/lib/00_meta.sh"
@@ -599,6 +601,33 @@ desktopCheckOutput="$(
 [[ -z "$desktopCheckOutput" ]] \
     || fail "installDesktopCheck must reject a launcher without the version marker"
 pass "launcher single-instance guard"
+
+iniPrefix="$tmpDir/ini-prefix"
+iniDir="$iniPrefix/drive_c/Program Files/Autodesk/webdeploy/production/abc"
+iniPath="$iniDir/FusionLauncher.exe.ini"
+mkdir -p "$iniDir"
+printf 'This is a place-holder file which is intended to be updated by the streamer.\n' \
+    | iconv -f UTF-8 -t UTF-16 >"$iniPath"
+iniStatus=0
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$iniPrefix"
+    installLauncherConfigured
+) || iniStatus=$?
+[[ "$iniStatus" -ne 0 ]] || fail "a placeholder launcher ini must not count as configured"
+
+printf '[Launcher]\nstream = production\ncmd = ""C:\\Program Files\\Autodesk\\webdeploy\\production\\abc\\Fusion360.exe""\n' \
+    | iconv -f UTF-8 -t UTF-16 >"$iniPath"
+iniStatus=0
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$iniPrefix"
+    installLauncherConfigured
+) || iniStatus=$?
+[[ "$iniStatus" -eq 0 ]] || fail "a configured launcher ini must be accepted"
+pass "launcher configuration detection"
 
 fixturePrefix="$installDir/wineprefixes/default"
 mkdir -p "$installDir/.installer" "$fixturePrefix" "$appsDir"
