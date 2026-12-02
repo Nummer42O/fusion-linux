@@ -350,7 +350,8 @@ the installation from your desktop session. To use a package you already have
 (Autodesk Account → Product Updates → *Identity Manager*, 220 MB) pass
 `--idm-installer FILE`; a `.exe` is used directly, a `tar.xz` is extracted first.
 
-The step is idempotent: it is skipped once
+The step runs for every runtime (Proton through umu, otherwise plain Wine) and
+is idempotent: it is skipped once
 `Program Files/Autodesk/AdskIdentityManager/<version>/AdskIdentityManager.config`
 exists, and it runs again after a `clean`-style reset or a new prefix.
 

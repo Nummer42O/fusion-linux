@@ -695,10 +695,12 @@ function installStepIdm {
     local extractDir="$afiWorkDir/fusion-idm"
     local installer=""
     local idmConfig=""
+    local idmRunner=""
 
-    if ((protonUmu != 1)); then
-        logInfo "Vendor Identity Manager: skipped (Proton runtime only)."
-        return 0
+    if ((protonUmu == 1)); then
+        idmRunner="$umuRunPath"
+    else
+        idmRunner="$wineBin"
     fi
 
     if ((optDryRun == 1)); then
@@ -736,7 +738,7 @@ function installStepIdm {
     fi
 
     logInfo "Installing the Autodesk Identity Manager (unattended)..."
-    if ! timeout -k 2m 10m "$umuRunPath" "$installer" --mode unattended \
+    if ! timeout -k 2m 10m "$idmRunner" "$installer" --mode unattended \
         >>"$logDir/idm-install.log" 2>&1; then
         die "The Identity Manager installer failed." "$afiExitError" \
             "See $logDir/idm-install.log"
