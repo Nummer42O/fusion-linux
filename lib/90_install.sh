@@ -984,6 +984,8 @@ function installWriteLauncher {
         printf 'export WINEPREFIX\n'
         printf 'WINE=%q\n' "$wineBin"
         printf 'PROTON=%q\n' "$protonLauncherCommand"
+        printf 'PROTON_BIN=%q\n' "${protonDirectory:+$protonDirectory/proton}"
+
         printf 'STEAM_COMPAT_CLIENT_INSTALL_PATH=%q\n' "$steamClientPath"
         printf 'STEAM_COMPAT_DATA_PATH=%q\n' "$protonPrefixDirectory"
         printf 'USER=%q\n' "$wineUser"
@@ -1013,7 +1015,10 @@ function installWriteLauncher {
         printf '    # A second container cannot start while Fusion runs, so deliver the\n'
         printf '    # callback into the running one instead.\n'
         printf '    if [[ -n "$busName" ]]; then\n'
-        printf '        timeout 300 "$launchClient" --bus-name="$busName" -- "$PROTON" runinprefix "$IDM" "$@"\n'
+        printf '        # Inside the container the real Proton must be used: our wrapper\n'
+        printf '        # would start another container instead of re-entering this one.\n'
+        printf '        innerProton="${PROTON_BIN:-$PROTON}"\n'
+        printf '        timeout 300 "$launchClient" --bus-name="$busName" -- "$innerProton" runinprefix "$IDM" "$@"\n'
         printf '        exit $?\n'
         printf '    fi\n'
 
