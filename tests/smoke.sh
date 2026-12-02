@@ -642,6 +642,11 @@ desktopCheckOutput="$(
     || fail "installDesktopCheck must accept a freshly generated launcher"
 
 sed -i '/afi-launcher-version=/d' "$launcherScript"
+assertContains "$(cat "$launcherScript")" "sessionWatchdog" \
+    "the launcher must end the session once Fusion has closed"
+assertContains "$(cat "$launcherScript")" "notify-send" \
+    "the launcher must report a held lock to the user"
+
 desktopCheckOutput="$(
     source "$baseDir/lib/00_meta.sh"
     source "$baseDir/lib/90_install.sh"
