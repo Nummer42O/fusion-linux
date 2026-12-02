@@ -337,6 +337,18 @@ installation needs to change — the Identity Manager and Fusion already talk to
 each other (heartbeats appear in `IdServices.log`); only the SSO server process
 is absent.
 
+Upgrading the Identity Manager does **not** remove this dependency. Everything we
+could reach without a Windows machine was checked and contains no `adsso` file:
+the Fusion installer, the Identity Manager 1.21.2 package, Autodesk Shared
+Components 2027, Autodesk Access (ODIS) and Desktop Connector 2027 (the largest
+Autodesk component carrier, including its ODIS/Access subsystem). Installing
+Identity Manager 1.21.2 into the prefix keeps the same behaviour: `SSO Server is
+ready`, then `[IdIPCServer WARN] AdSSO server app does not found` and
+`Send oauth2 code skipped. No SSO server is running.` The single practical source
+is a Windows machine with any Autodesk product installed
+(`C:\Program Files\Autodesk\Autodesk AdSSO\`, or the cached `AdSSO.msi` in
+`C:\Windows\Installer`).
+
 ### `uninstall`
 
 ```bash

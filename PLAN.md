@@ -609,3 +609,58 @@ Rejected alternatives:
   that is missing.
 - Retrying the callback with a fresh authorization code: the code is fine — the
   IDM discards it before any network exchange.
+
+### Follow-up: AdSSO is not in any obtainable package (2026-12-02)
+
+Because a stale-or-clean reinstall cannot create a component nobody ships, we
+swept every Autodesk package reachable without a Windows machine and confirmed
+the negative:
+
+- **Fusion installer** (1.61 GB, 675 files): no `adsso` entry.
+- **Identity Manager 1.21.2 UCT** (220 MB): dependency list is exactly
+  `ADPSDK, CER, DeveloperToolset, WebView2, VCRedist2022x64`;
+  size split WebView2 149 MB / IDM 24 MB / CER 22 MB / AdpSdk 15 MB /
+  devtoolset 7.6 MB — nothing unaccounted for. Its `AdpSdk` payload still ships
+  the legacy client contract (`AdSSO.exe`, `Autodesk.AdSSO.DefaultProcess-v2`,
+  `searchPaths: ""`).
+- **Autodesk Shared Components 2027.3** and **Autodesk Access 2.24** (753 MB,
+  ODIS bootstrap): no SSO component; Access only carries `cer.msi`.
+- **Desktop Experience Services 7.0.16** (17 MB): a single
+  `adp-desktop-sdk.zip` — the client (`AdSSOServices.dll`,
+  `AdSkIdentitySDK.dll`, `SSOClient.config`).
+- **Desktop Connector 2027.3** (2.07 GB, 231 entries) — the closest thing to a
+  full Autodesk component carrier: `ODIS`, `Access`, `AccessConnector`, `ASC2`,
+  `CDX.msi`, `CER`, `HIVE`, `AdpSdk`, `AdskIdentityManager`, `c3doe`,
+  `devtoolset`, `dwgshared`, `spatialreference`, WebView2/.NET/VC redist.
+  `grep -ci adsso` = **0**, also 0 in the extracted ODIS/Access subsystem.
+
+We also tested the hypothesis that the modern Identity Manager absorbed the SSO
+server. `AdskIdentityManager-Installer.exe` 1.21.2 installs cleanly in the prefix
+(unattended, `exit=0`, 15 s, needs a display: Wine aborts with
+`err:winediag:nodrv_CreateWindow` without one) and its
+`AdskIdentityManager.config` is titled “SSO server config file” with
+`processName: Autodesk.IDSDK.DefaultProcess-v2` — but running it produces the
+same sequence as 1.19.0.6: `SSO Server is ready`, then
+`[IdIPCServer WARN] AdSSO server app does not found` every 30 s, and it discards
+the callback code with `No SSO server is running.` The new payload adds only
+`SSOPlugin/IdSDKPlugin.dll` (client plugin) plus `html/sign_in.html` and
+`WebView2Loader.dll`.
+
+There is also no evidence of a deferred/live install: the prefix has no ODIS
+runtime or component cache, no failed-install record (`webdeploy/meta/registry`
+is a file index), and `upi2.log` reports `Number of UPI2s: 0`.
+
+Decision: stop hunting. `AdSSO.exe` is a separate Windows-only Autodesk
+component; the supported path stays “install a user-supplied `AdSSO.msi`”, with
+`doctor` and `last-launch.log` naming the missing prerequisite. The experiment
+left the Ideapad as found (standalone IDM uninstalled, probe dirs removed,
+`Program Files/Autodesk` back to `webdeploy` only).
+
+Rejected alternatives:
+
+- Upgrading the Identity Manager as a fix: tested, still client-only.
+- Reproducing the old working setup: it predates the IDM v2 + AdSSO split, and
+  the installer always fetches the current production build.
+- Fetching AdSSO from Autodesk's public endpoints: the ODIS update feed
+  (`emsfs.autodesk.com/utility/odis/1/update/prd/update.xml`) only lists ODIS
+  installers, and component payloads are token-gated (`dds.autodesk.com`).
