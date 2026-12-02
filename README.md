@@ -384,6 +384,28 @@ Custom uri query signal received from another process through AdOAuth2Code-<pid>
 Everything after that is Fusion's own token exchange (`GetOAuth2AccessToken …
 Succeeded, status = 1000`).
 
+#### Window frames under Proton (expected)
+
+Under the Proton runtime Fusion's window has a Windows-style frame instead of
+the GNOME one, and the same applies to every Wine window in the prefix (a test
+with `notepad.exe` behaves identically). This is Proton's design, not a
+regression:
+
+- the window asks the window manager for **no decorations**
+  (`_MOTIF_WM_HINTS` → `decorations = 0`) and has no `_NET_FRAME_EXTENTS`,
+  so GNOME leaves it alone and Wine draws the frame itself;
+- Proton patches the “let the window manager decorate” path out of its X11
+  driver. `strings files/lib/wine/x86_64-unix/winex11.so` still contains
+  `Managed`, `UseTakeFocus`, `GrabFullscreen` and `ScreenDepth`, but **no**
+  `Decorated` — so the `Decorated=Y` entry this installer writes is inert under
+  Proton and only takes effect with plain Wine (`--runtime wine-fix`).
+
+There is no supported switch for this: GNOME honours the hint, and rewriting
+`_MOTIF_WM_HINTS` at runtime does not make mutter re-evaluate the window (it is
+only read when the window is managed). Native borders therefore require the
+`wine-fix` runtime, which uses stock Wine and respects `Decorated=Y` — or simply
+accepting Proton's frames.
+
 ### `uninstall`
 
 ```bash
