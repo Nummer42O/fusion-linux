@@ -550,3 +550,62 @@ Decision:
 - `afiLauncherVersion` is 4 so existing installs refresh the launcher.
 - `last-launch.log` lists leftover Autodesk helpers (`ADPClientService`,
   `AdskIdentityManager`, `FusionLauncher`, `streamer.exe`).
+
+### Browser sign-in: the missing AdSSO server
+
+Investigated on the Ideapad (2026-12-02) after the sign-in round trip failed while
+the browser reported a completed login.
+
+Evidence chain:
+
+- The `adskidmgr://login?code=…` callback is delivered correctly. `xdg-mime`
+  resolves `x-scheme-handler/adskidmgr` to our `adskidmgr-opener-<id>.desktop`,
+  and a capture wrapper around the handler produced exactly one URI (1203 chars).
+- Replaying that URI through `autodesk_fusion_idm.sh` reached the Identity
+  Manager, which parsed it and then refused it:
+
+  ```
+  Command line arguments: adskidmgr:/login?code=…
+  Custom URI: Found valid http route: /login
+  Send oauth2 code skipped. No SSO server is running.
+  ```
+
+- `SSOClient.config` (UTF-16BE) names the process it wants: `appName`/`exeName`
+  `AdSSO.exe`, process `Autodesk.AdSSO.DefaultProcess-v2`, server
+  `Autodesk.AdSSO.DefaultServer-v2`.
+- `AdSSO.exe` does not exist anywhere in the prefix. Fusion ships only
+  `AdSSOServices.dll` (the IPC client), there is no `Autodesk AdSSO` directory,
+  no `adsso` entry in `user.reg`/`system.reg`, none of the seven cached MSIs in
+  `drive_c/windows/Installer` contains it, and the 40 MB
+  `webdeploy/meta/registry` SQLite database only indexes the two DLLs.
+- On Windows it comes from the separate “Autodesk Single Sign-On Component”
+  (`AdSSO.msi`, installed to `C:\Program Files\Autodesk\Autodesk AdSSO\`),
+  normally delivered by Autodesk Access/ODIS — a bootstrap that does not run
+  under Wine and is not part of Fusion's webdeploy payload.
+
+So the remaining blocker is not Wine, Proton, umu, graphics or the registry
+overrides: the SSO server process is simply absent, and Autodesk does not ship it
+with Fusion.
+
+Decision:
+
+- Do not vendor or guess a download URL for `AdSSO.msi`; it is a separate
+  proprietary Autodesk product that requires a signed-in Autodesk Account.
+- Detect the condition instead of failing silently: `doctor` reports
+  `AdSSO.exe is missing`, and `last-launch.log` prints the
+  “no SSO server is running” line from `IdServices.log` together with an
+  explanation pointing at the README.
+- Document a supported manual path: install a user-supplied `AdSSO.msi` into the
+  prefix with
+  `autodesk_fusion_proton.sh msiexec /i 'Z:\…\AdSSO.msi' /qn` and relaunch.
+
+Rejected alternatives:
+
+- Patching `SSOClient.config` to point at another process: the component speaks a
+  versioned IPC protocol (`Autodesk.AdSSO.DefaultServer-v2`) that only
+  `AdSSO.exe` implements.
+- Treating it as an identity-manager problem (`AFI_START_IDENTITY=1`): the IDM
+  starts fine and heartbeats with Fusion; it is the SSO server it forwards to
+  that is missing.
+- Retrying the callback with a fresh authorization code: the code is fine — the
+  IDM discards it before any network exchange.

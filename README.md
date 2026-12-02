@@ -300,6 +300,43 @@ prefix.
 The generated launcher prefers `FusionLauncher.exe` when its ini is configured
 and falls back to `Fusion360.exe` otherwise.
 
+#### Sign-in requires AdSSO
+
+A browser sign-in cannot complete on a fresh installation: Fusion ships only
+`AdSSOServices.dll`, while the component that exchanges the authorization code —
+`AdSSO.exe` (Autodesk Single Sign-On component) — is a **separate Autodesk
+product** (`C:\Program Files\Autodesk\Autodesk AdSSO\`, distributed as
+`AdSSO.msi`). The webdeploy payload, the cached MSIs and the 40 MB
+`webdeploy/meta/registry` database do not contain it, and under Wine no Autodesk
+Access/ODIS bootstrap runs that would install it.
+
+The visible symptom is that the browser completes the login, the
+`adskidmgr://login?code=…` callback is delivered, and Fusion stays on “Sign in”.
+The identity log then shows the exact reason:
+
+```
+Custom URI: Found valid http route: /login
+Send oauth2 code skipped. No SSO server is running.
+```
+
+`doctor` reports `AdSSO.exe is missing`, and `last-launch.log` prints the same
+explanation together with the relevant `IdServices.log` lines.
+
+If you have `AdSSO.msi` (Autodesk Account portal, or copied from a Windows
+installation), install it into the prefix and restart Fusion:
+
+```bash
+INSTALL_DIR="$HOME/.autodesk_fusion"
+"$INSTALL_DIR/bin/autodesk_fusion_proton.sh" msiexec /i \
+    'Z:\home\YOUR_USER\Downloads\AdSSO.msi' /qn
+"$INSTALL_DIR/bin/autodesk_fusion_launcher.sh"
+```
+
+Adjust the `Z:` path to the real location of the MSI. Nothing else in the
+installation needs to change — the Identity Manager and Fusion already talk to
+each other (heartbeats appear in `IdServices.log`); only the SSO server process
+is absent.
+
 ### `uninstall`
 
 ```bash

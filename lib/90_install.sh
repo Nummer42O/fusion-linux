@@ -844,9 +844,22 @@ function newerThanStart {
     if [[ -n "$idLog" && -f "$idLog" ]] && newerThanStart "$idLog"; then
         printf "\n== %s (last 20 lines) ==\n" "$idLog"
         tail -n 20 "$idLog"
+        if grep -aq "No SSO server is running" "$idLog" 2>/dev/null; then
+            printf "\nThe Identity Manager discarded the sign-in code: no SSO server is running.\n"
+        fi
     else
         printf "\n== no Identity Services activity after this launch started ==\n"
         printf "Fusion may be waiting for the Autodesk Identity Manager; try AFI_START_IDENTITY=1.\n"
+    fi
+
+    # Fusion ships only AdSSOServices.dll; the AdSSO.exe server comes from a separate
+    # Autodesk component. Without it the browser sign-in callback cannot be exchanged.
+    adSSO="$(find "${WINEPREFIX:-/nonexistent}/drive_c" -iname AdSSO.exe -print -quit 2>/dev/null || true)"
+    if [[ -n "${WINEPREFIX:-}" && -z "$adSSO" ]]; then
+        printf "\n== Autodesk SSO component missing ==\n"
+        printf "AdSSO.exe (Autodesk Single Sign-On component) is not installed in this prefix.\n"
+        printf "Without it the Identity Manager drops the browser callback and Fusion stays at\n"
+        printf "the sign-in prompt. See README, section \"Sign-in requires AdSSO\".\n"
     fi
 
     # Autodesk helpers that can outlive Fusion and confuse the next launch

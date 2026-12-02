@@ -188,6 +188,7 @@ function doctorRun {
     local fusionOptions=""
     local fusionDriver=""
     local fusionWebView=""
+    local fusionAdSSO=""
     local issues=0
     local id
     local state
@@ -339,6 +340,14 @@ function doctorRun {
                 issues=$((issues + 1))
             else
                 logSuccess "No legacy bcp47langs override"
+            fi
+
+            fusionAdSSO="$(find "$manifestPrefix/drive_c" -iname 'AdSSO.exe' -print -quit 2>/dev/null || true)"
+            if [[ -n "$fusionAdSSO" ]]; then
+                logSuccess "Autodesk SSO component present (AdSSO.exe)"
+            else
+                logWarn "AdSSO.exe is missing; the browser sign-in cannot complete (see README)."
+                issues=$((issues + 1))
             fi
         fi
     else
