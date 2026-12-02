@@ -617,6 +617,18 @@ assertContains "$(cat "$launcherScript")" "AFI_START_IDENTITY" \
     "the launcher must support pre-starting the identity manager for the sign-in test"
 assertContains "$(cat "$launcherScript")" "FusionLauncher.exe" \
     "the launcher must prefer the configured FusionLauncher.exe"
+assertContains "$(cat "$launcherScript")" "UMU_CONTAINER_NSENTER=1" \
+    "the launcher must let the container publish its callback bus"
+idmScript="$launcherInstall/bin/autodesk_fusion_idm.sh"
+assertPresent "$idmScript" "the callback handler must be written"
+bash -n "$idmScript" || fail "the generated callback handler must be valid bash"
+assertContains "$(cat "$idmScript")" "steam-runtime-launch-client" \
+    "the callback handler must re-enter the running container"
+assertContains "$(cat "$idmScript")" "runinprefix" \
+    "the callback handler must use the container's runinprefix verb"
+assertContains "$(cat "$idmScript")" 'busName' \
+    "the callback handler must look up the container bus name"
+
 
 desktopCheckOutput="$(
     source "$baseDir/lib/00_meta.sh"
