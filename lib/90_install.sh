@@ -747,6 +747,10 @@ function installStepIdm {
         || die "The Identity Manager did not install itself." "$afiExitError" \
             "See $logDir/idm-install.log"
 
+    # The extracted installer is only needed for this run; the archive stays in
+    # the download cache for a repeat.
+    rm -rf -- "$extractDir"
+
     stateRecordArtifact "$(dirname "$idmConfig")"
     summaryAddNote "Vendor Identity Manager installed (sign-in can complete)"
     logSuccess "Vendor Identity Manager installed"
