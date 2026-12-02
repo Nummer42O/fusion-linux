@@ -628,6 +628,8 @@ assertContains "$(cat "$idmScript")" "runinprefix" \
     "the callback handler must use the container's runinprefix verb"
 assertContains "$(cat "$idmScript")" 'busName' \
     "the callback handler must look up the container bus name"
+assertContains "$(cat "$idmScript")" 'archDir' \
+    "the callback handler must pick the launch client matching the host architecture"
 
 
 desktopCheckOutput="$(
