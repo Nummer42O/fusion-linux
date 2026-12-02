@@ -314,7 +314,7 @@ function doctorRun {
                 issues=$((issues + 1))
             fi
 
-            fusionOptions="$(find "$manifestPrefix/drive_c/users" -maxdepth 6 \
+            fusionOptions="$(find "$manifestPrefix/drive_c/users" -maxdepth 8 \
                 -path '*Autodesk/Neutron Platform/Options/NMachineSpecificOptions.xml' \
                 2>/dev/null | head -n1 || true)"
             if [[ -n "$fusionOptions" ]] && command -v iconv >/dev/null 2>&1; then

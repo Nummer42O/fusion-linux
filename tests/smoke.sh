@@ -355,6 +355,15 @@ assertContains "$ssoDoctorOutput" "Autodesk SSO component present" \
     "doctor must accept an installed AdSSO component"
 pass "doctor reports the AdSSO sign-in component"
 
+doctorOptionsDir="$doctorInstall/protonprefix/pfx/drive_c/users/steamuser/AppData/Local/Autodesk/Neutron Platform/Options"
+mkdir -p "$doctorOptionsDir"
+printf '<option driverOptionId="d" Value="VirtualDeviceGLCore" />' \
+    | iconv -f UTF-8 -t UTF-16 >"$doctorOptionsDir/NMachineSpecificOptions.xml"
+driverDoctorOutput="$("$installer" doctor --dir "$doctorInstall" 2>&1 || true)"
+assertContains "$driverDoctorOutput" "Fusion graphics driver: VirtualDeviceGLCore" \
+    "doctor must read the Fusion graphics driver from the deep options path"
+pass "doctor reports the Fusion graphics driver"
+
 downloadDirFixture="$tmpDir/downloads"
 mkdir -p "$downloadDirFixture"
 for name in winetricks FusionClientInstaller.exe \
