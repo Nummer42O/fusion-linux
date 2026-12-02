@@ -543,7 +543,8 @@ Decision:
 - `installStepClient` verifies `FusionLauncher.exe.ini` after the two silent
   passes. When it is still a placeholder it runs the installer without `--quiet`
   (30-minute timeout), waits up to 60 seconds for the ini, and fails clearly
-  otherwise.
+  otherwise. Its check re-runs the step on resume when the ini is a placeholder or
+  `Fusion360.exe` is missing, so existing broken installs are repaired.
 - The launcher prefers `FusionLauncher.exe` when the ini is configured and falls
   back to `Fusion360.exe`.
 - `afiLauncherVersion` is 4 so existing installs refresh the launcher.

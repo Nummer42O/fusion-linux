@@ -627,6 +627,28 @@ iniStatus=0
     installLauncherConfigured
 ) || iniStatus=$?
 [[ "$iniStatus" -eq 0 ]] || fail "a configured launcher ini must be accepted"
+
+printf '' >"$iniDir/Fusion360.exe"
+clientStatus=0
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$iniPrefix"
+    installClientCheck
+) || clientStatus=$?
+[[ "$clientStatus" -eq 0 ]] \
+    || fail "installClientCheck must accept a configured launcher with Fusion360.exe present"
+
+rm -f "$iniDir/Fusion360.exe"
+clientStatus=0
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$iniPrefix"
+    installClientCheck
+) || clientStatus=$?
+[[ "$clientStatus" -ne 0 ]] \
+    || fail "installClientCheck must re-run the client step when Fusion360.exe is missing"
 pass "launcher configuration detection"
 
 fixturePrefix="$installDir/wineprefixes/default"

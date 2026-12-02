@@ -292,7 +292,10 @@ silent passes and, when it is still missing, runs the installer once
 **without `--quiet`** — the “Autodesk Application Installer” window — and waits
 for the ini to appear. If it never does, the step fails and points at
 `logs/FusionClientInstaller_3.log` and the streamer log inside the prefix. A
-repair can take 15 minutes or more.
+repair can take 15 minutes or more. The step's check re-runs it on a later
+`install` when the ini is still a placeholder or `Fusion360.exe` is missing, so
+an existing, silently broken installation is repaired without `--clean` or a new
+prefix.
 
 The generated launcher prefers `FusionLauncher.exe` when its ini is configured
 and falls back to `Fusion360.exe` otherwise.

@@ -670,6 +670,11 @@ function installLauncherConfigured {
     ((size > 200))
 }
 
+function installClientCheck {
+    installLauncherConfigured || return 1
+    [[ -n "$(find "$winePfx" -name 'Fusion360.exe' -print -quit 2>/dev/null || true)" ]]
+}
+
 function installStepClient {
     local logDir="$afiInstallDir/logs"
     local installer
@@ -1135,7 +1140,7 @@ function installRun {
     stepRegister "prefix" "" "installStepPrefix" ""
     stepRegister "winetricks" "" "installStepWinetricks" ""
     stepRegister "overrides" "installOverridesCheck" "installStepOverrides" ""
-    stepRegister "client" "" "installStepClient" ""
+    stepRegister "client" "installClientCheck" "installStepClient" ""
     stepRegister "extensions" "" "installStepExtensions" ""
     stepRegister "desktop" "installDesktopCheck" "installStepDesktop" ""
 
