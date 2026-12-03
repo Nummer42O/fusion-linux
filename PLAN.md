@@ -992,3 +992,17 @@ Wayland desktop is reached through XWayland (mutter provides `:1` here). That
 means the offscreen-swap patch keeps applying, and the layered-input-shape patch
 we left out (XWayland layering) becomes relevant again: if the Browser/Comments
 panels show black or stale areas on Wayland, that is the patch to try.
+
+### Fix: apt only sees packages that are actually missing (2026-12-03)
+
+`systemAptInstall` passed the whole group to `apt-get install`, so a fresh
+installation on a machine where every package was present still invoked apt (and
+thus `sudo`) to be told "already the newest version" for each one. The function
+now filters with `packagePlanIsInstalled` (dpkg-query) and returns early when
+nothing is left, logging `All <group> packages are already installed; nothing to
+do.` Otherwise it reports how many were skipped and installs the remainder, and
+the undo entry (`removePackages`) covers only what was actually installed.
+
+Side effect worth having: a re-installation into a new `--dir` no longer needs
+root when all dependencies are present, which makes unattended test runs
+possible.

@@ -317,10 +317,29 @@ function systemRemoveFile {
 function systemAptInstall {
     local group="$1"
     shift
-    local packages=("$@")
+    local requested=("$@")
+    local packages=()
     local package
+    local skipped=0
 
-    ((${#packages[@]} > 0)) || return 0
+    ((${#requested[@]} > 0)) || return 0
+
+    # Only hand over what is actually missing: apt-get is still invoked for the
+    # whole list otherwise, which needs root even when nothing has to change.
+    for package in "${requested[@]}"; do
+        if packagePlanIsInstalled "$package"; then
+            skipped=$((skipped + 1))
+            continue
+        fi
+        packages+=("$package")
+    done
+
+    if ((${#packages[@]} == 0)); then
+        logInfo "All $group packages are already installed; nothing to do."
+        return 0
+    fi
+
+    ((skipped == 0)) || logInfo "$skipped of ${#requested[@]} $group packages are already installed."
 
     if ((optDryRun == 1)); then
         for package in "${packages[@]}"; do

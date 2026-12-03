@@ -786,6 +786,29 @@ assertContains "$(cat "$baseDir/lib/80_build.sh")" "patchEnsureOffscreenSwapPatc
     "the Wine build must apply the offscreen-swap patch"
 pass "bundled Wine offscreen-swap patch"
 
+aptStubLog="$tmpDir/apt-stub.log"
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/50_deps.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    optYes=1 afiCurrentJournal="" afiInstallManifestFile=""
+    uiInit >/dev/null 2>&1
+    asRoot() { printf '%s\n' "$*" >>"$aptStubLog"; }
+    systemAptInstall "mixed" bash afi-nonexistent-package
+    systemAptInstall "allinstalled" bash coreutils
+) >/dev/null 2>&1
+aptCalls="$(cat "$aptStubLog" 2>/dev/null || true)"
+assertContains "$aptCalls" "afi-nonexistent-package" \
+    "only the missing packages must be handed to apt-get"
+if grep -qE 'apt-get install .*\bbash\b' "$aptStubLog" 2>/dev/null; then
+    fail "installed packages must not be passed to apt-get"
+fi
+[[ "$(wc -l <"$aptStubLog" 2>/dev/null)" == "1" ]] \
+    || fail "apt-get must not run when every package is already installed"
+pass "apt only receives missing packages"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (

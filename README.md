@@ -521,6 +521,14 @@ anything.
 ./autodesk_fusion_installer_x86-64.sh build proton [--jobs N] [--clean] [--remove-build-image]
 ```
 
+### Dependency installation
+
+The `dependencies` step only hands **missing** packages to `apt-get`: it checks
+each package with `dpkg-query` first and drops what is already installed. When
+nothing is missing the step prints `All <group> packages are already installed;
+nothing to do.` and does not call `apt-get` at all — so no `sudo` password is
+needed on a re-run or on a second installation on the same machine.
+
 - `build wine` installs the Wine build dependencies after confirmation, clones
   the matching Wine source branch, applies the Fusion patch, compiles and
   installs into `$WORK_DIR/fusion-wine-build`.
