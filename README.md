@@ -175,7 +175,11 @@ checked by `doctor` together with `mtree.txt.gz` in
 namespaces are disabled, because the container cannot start without them.
 
 `--gpu` mapping: `nvidia` and `amd` select DXVK, `intel` selects OpenGL, and
-`auto` inspects PCI devices (falling back to OpenGL).
+`auto` inspects the PCI devices reported by `lspci` (falling back to OpenGL). In
+`auto` mode a **dedicated GPU is preferred over an integrated one** — NVIDIA,
+then AMD, then Intel — because a hybrid laptop lists its iGPU first and taking
+the first match would pick that. The summary reports the decision, for example
+`GPU driver selection: DXVK (NVIDIA)`; use `--gpu` to override it.
 
 `--firefox=deb` adds the Mozilla repository and pins its package priority, then
 installs the DEB Firefox. An existing Snap Firefox is left installed; the DEB

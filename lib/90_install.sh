@@ -44,16 +44,40 @@ function installCheckDisk {
     fi
 }
 
+# Reports the preferred GPU vendor for lspci-style lines on stdin. A hybrid
+# laptop lists its integrated GPU first, so taking the first match would pick the
+# iGPU; NVIDIA and AMD are preferred over Intel, in that order.
+function installGpuVendorFromList {
+    local line
+    local nvidia=0 amd=0 intel=0
+
+    while IFS= read -r line; do
+        case "$line" in
+            *NVIDIA*) nvidia=1 ;;
+            *AMD*|*ATI*) [ "$amd" -eq 1 ] || amd=1 ;;
+            *Intel*) [ "$intel" -eq 1 ] || intel=1 ;;
+        esac
+    done
+
+    if ((nvidia == 1)); then
+        printf 'NVIDIA'
+    elif ((amd == 1)); then
+        printf 'AMD'
+    elif ((intel == 1)); then
+        printf 'Intel'
+    fi
+}
+
+function installDetectGpuVendor {
+    command -v lspci >/dev/null 2>&1 || return 1
+    lspci 2>/dev/null | grep -E 'VGA|3D|Display' | installGpuVendorFromList
+}
+
 function installResolveGpu {
     local vendor="${optGpu:-auto}"
 
     if [[ "$vendor" == "auto" ]]; then
-        if command -v lspci >/dev/null 2>&1; then
-            vendor="$(lspci 2>/dev/null \
-                | grep -E 'VGA|3D|Display' \
-                | grep -oE 'NVIDIA|AMD|Intel' \
-                | head -n1)"
-        fi
+        vendor="$(installDetectGpuVendor || true)"
     fi
 
     case "$vendor" in
@@ -62,7 +86,7 @@ function installResolveGpu {
         *) gpuDriver="OpenGL" ;;
     esac
 
-    summaryAddNote "GPU driver selection: $gpuDriver"
+    summaryAddNote "GPU driver selection: $gpuDriver${vendor:+ ($vendor)}"
     stateRecordSystem "gpu" "$gpuDriver"
 }
 

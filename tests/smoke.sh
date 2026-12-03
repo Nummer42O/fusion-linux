@@ -704,6 +704,34 @@ dxvkProtonOut="$(
     || fail "installDxvkCheck must skip DXVK on Proton, which ships it"
 pass "DXVK step for the QtWebEngine panels"
 
+gpuHybrid="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    printf '%s\n' "00:02.0 VGA compatible controller: Intel Corporation Alder Lake-P" \
+        "01:00.0 3D controller: NVIDIA Corporation GA107M" \
+        | installGpuVendorFromList
+)"
+[[ "$gpuHybrid" == "NVIDIA" ]] \
+    || fail "GPU detection must prefer a dedicated NVIDIA GPU over an Intel iGPU"
+gpuAmd="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    printf '%s\n' "00:02.0 VGA compatible controller: Intel Corporation" \
+        "03:00.0 VGA compatible controller: Advanced Micro Devices [AMD/ATI] Navi" \
+        | installGpuVendorFromList
+)"
+[[ "$gpuAmd" == "AMD" ]] \
+    || fail "GPU detection must prefer AMD over Intel"
+gpuIntel="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    printf '%s\n' "00:02.0 VGA compatible controller: Intel Corporation" \
+        | installGpuVendorFromList
+)"
+[[ "$gpuIntel" == "Intel" ]] \
+    || fail "GPU detection must fall back to Intel"
+pass "GPU detection prefers a dedicated GPU"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (

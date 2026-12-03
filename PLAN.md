@@ -883,3 +883,20 @@ Decision: new `dxvk` step (after `winetricks`, before `overrides`) that installs
 DXVK on `wine` and `wine-fix`, marked by `<prefix>/.afi-dxvk-installed` so a
 resume skips it and an existing installation picks it up on the next `install`.
 Proton needs nothing. The `--gpu` path keeps using its own `DXVK.reg` import.
+
+### Follow-up: prefer a dedicated GPU in `--gpu auto` (2026-12-03)
+
+Detection took the first vendor found in `lspci | grep -E 'VGA|3D|Display'`, and a
+hybrid laptop lists its integrated GPU first: the Ideapad reported Intel Alder
+Lake before the GeForce RTX 3050 Ti, so `auto` selected OpenGL for the iGPU.
+
+Both devices are `VGA compatible controller`, so the PCI class does not separate
+them; vendor preference does. `installGpuVendorFromList` now scores all entries
+(NVIDIA, then AMD, then Intel) and `installResolveGpu` reports the outcome in the
+summary, e.g. `GPU driver selection: DXVK (NVIDIA)`. No extra tool calls — the
+same single `lspci`.
+
+Consequence: a *fresh* installation on a hybrid laptop now selects DXVK for the
+canvas (`--gpu intel|nvidia|amd` overrides it). Existing installations are not
+affected: the options file is only copied from the client step, which a resume
+skips.
