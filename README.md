@@ -110,8 +110,12 @@ Runtime behaviour:
   installer offers to add the recorded WineHQ repository and install
   `winehq-staging`.
 - `wine-fix` uses the patched Wine runtime in `$WORK_DIR/fusion-wine-build`.
-  With `--runtime-source=auto` or `prebuilt`, a prebuilt archive can be
-  downloaded; `--runtime-source=build` builds it locally.
+  `--runtime-source=build` compiles it locally, `prebuilt` downloads a prepared
+  archive, `auto` (default) picks whichever works here: the prebuilt archive is
+  linked against **glibc 2.38** (Ubuntu 24.04 and newer), so on older systems
+  `auto` builds instead of downloading, and an explicit `prebuilt` fails with a
+  hint rather than a linker error. The archive is pinned to release `Version_3`
+  and verified by SHA-256.
 - `proton` uses `$RUNTIME_DIR/<version>` (default
   `$INSTALL_DIR/runtime/<version>`). If it is absent, a prebuilt archive or a
   local build can be used. Proton runs through **umu-launcher**, which provides
@@ -345,7 +349,10 @@ https://dds.autodesk.com/NetSWDLD/ODIS/prd/1.0/IDSDK/DA0DAFFC-6DE7-399A-9FC9-0D1
 ```
 
 The archive holds a single file (`x64/AdskIdentityManager/AdskIdentityManager-Installer.exe`),
-which the installer runs with `--mode unattended`. This needs a display, so run
+which the installer runs with `--mode unattended`. It stages that binary inside
+`drive_c/temp` and starts it from there: the InstallBuilder payload crashes when
+Wine cannot map the caller's working directory (`could not open working
+directory`), which is the case for a run started from a host directory. This needs a display, so run
 the installation from your desktop session. To use a package you already have
 (Autodesk Account → Product Updates → *Identity Manager*, 220 MB) pass
 `--idm-installer FILE`; a `.exe` is used directly, a `tar.xz` is extracted first.

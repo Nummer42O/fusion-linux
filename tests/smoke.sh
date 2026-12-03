@@ -611,6 +611,27 @@ assertContains "$idmUrl" "dds.autodesk.com/NetSWDLD/ODIS/prd/1.0/IDSDK/" \
     "the Identity Manager must come from the public Autodesk CDN"
 pass "vendor Identity Manager step"
 
+glibcLow="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    installGlibcAtLeast 2.1 && printf yes || true
+)"
+[[ "$glibcLow" == "yes" ]] || fail "installGlibcAtLeast must accept an older requirement"
+glibcHigh="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    installGlibcAtLeast 9.99 && printf yes || true
+)"
+[[ -z "$glibcHigh" ]] || fail "installGlibcAtLeast must reject a newer requirement"
+wineUrl="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    printf "%s %s" "$afiPrebuiltWineUrl" "$afiPrebuiltWineSha256"
+)"
+assertContains "$wineUrl" "releases/download/Version_3/fusion-wine-build.tar.gz"     "the prebuilt Wine must be pinned to the release without the update wrapper"
+assertContains "$wineUrl" "9fdce4df30d59bae6ba74568acb9299b0d56ca901a65925c3b5ed6cde26d9394"     "the prebuilt Wine must be checksum pinned"
+pass "prebuilt Wine pin and glibc guard"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (

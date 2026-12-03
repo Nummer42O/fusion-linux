@@ -4,7 +4,11 @@
 # Fusion installation pipeline.
 #
 
-readonly afiPrebuiltWineUrl="https://github.com/Lolig4/Autodesk-Fusion-360-for-Linux/releases/download/Pre_Build_Wine%2FProton_01.06.26/fusion-wine-build.tar.gz"
+readonly afiPrebuiltWineUrl="https://github.com/Lolig4/Autodesk-Fusion-360-for-Linux/releases/download/Version_3/fusion-wine-build.tar.gz"
+readonly afiPrebuiltWineSha256="9fdce4df30d59bae6ba74568acb9299b0d56ca901a65925c3b5ed6cde26d9394"
+# The prebuilt runner is linked against GLIBC_2.38 (Ubuntu 24.04 and newer);
+# older distributions must build the runtime locally.
+readonly afiPrebuiltWineMinGlibc="2.38"
 readonly afiPrebuiltProtonUrl="https://github.com/Lolig4/Autodesk-Fusion-360-for-Linux/releases/download/Pre_Build_Wine%2FProton_01.06.26/GE-Proton11-Fusion.tar.gz"
 
 gpuDriver="OpenGL"
@@ -95,6 +99,18 @@ function installRuntimeDownloadPrompt {
     fi
 }
 
+# Reports whether the host glibc satisfies the prebuilt runtime. Compares the
+# version reported by ldd numerically (2.38 > 2.9, which string sorting gets
+# wrong).
+function installGlibcAtLeast {
+    local want="$1"
+    local have
+
+    have="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{ print $2 }')"
+    [[ -n "$have" ]] || return 1
+    [[ "$(printf '%s\n%s\n' "$want" "$have" | sort -V | tail -n1)" == "$have" ]]
+}
+
 function installResolveWineFixRuntime {
     local archive="$afiDownloadDir/fusion-wine-build.tar.gz"
 
@@ -118,10 +134,30 @@ function installResolveWineFixRuntime {
         build)
             buildWine
             ;;
-        prebuilt|auto)
+        auto)
+            if installGlibcAtLeast "$afiPrebuiltWineMinGlibc"; then
+                installRuntimeDownloadPrompt \
+                    "Download the prebuilt patched Wine runtime?"
+                downloadFetch "fusion-wine-build.tar.gz" "$afiPrebuiltWineUrl" \
+                    "$afiDownloadDir" "$afiPrebuiltWineSha256"
+                rm -rf -- "$afiWineBuildDir"
+                if ! tar -xf "$archive" -C "$afiWorkDir"; then
+                    die "Could not extract the patched Wine runtime." "$afiExitError"
+                fi
+            else
+                logInfo "Host glibc is older than $afiPrebuiltWineMinGlibc; building patched Wine instead of downloading it."
+                buildWine
+            fi
+            ;;
+        prebuilt)
+            installGlibcAtLeast "$afiPrebuiltWineMinGlibc" \
+                || die "The prebuilt Wine runtime needs glibc $afiPrebuiltWineMinGlibc or newer." \
+                    "$afiExitError" \
+                    "Use --runtime-source build to compile it for this system."
             installRuntimeDownloadPrompt \
                 "Download the prebuilt patched Wine runtime?"
-            downloadFetch "fusion-wine-build.tar.gz" "$afiPrebuiltWineUrl"
+            downloadFetch "fusion-wine-build.tar.gz" "$afiPrebuiltWineUrl" \
+                "$afiDownloadDir" "$afiPrebuiltWineSha256"
             rm -rf -- "$afiWineBuildDir"
             if ! tar -xf "$archive" -C "$afiWorkDir"; then
                 die "Could not extract the patched Wine runtime." "$afiExitError"
@@ -696,6 +732,7 @@ function installStepIdm {
     local installer=""
     local idmConfig=""
     local idmRunner=""
+    local idmTempDir=""
 
     if ((protonUmu == 1)); then
         idmRunner="$umuRunPath"
@@ -728,7 +765,7 @@ function installStepIdm {
 
     installer="$source"
     if [[ "$source" != *.exe ]]; then
-        rm -rf -- "$extractDir"
+        rm -rf -- "$extractDir" "$idmTempDir/afi-idm-setup.exe"
         ensureDir "$extractDir"
         tar -xJf "$source" -C "$extractDir" \
             || die "Could not extract the Identity Manager payload." "$afiExitError"
@@ -737,8 +774,15 @@ function installStepIdm {
             || die "The Identity Manager payload does not contain the installer." "$afiExitError"
     fi
 
+    # The InstallBuilder payload crashes when Wine cannot map the current
+    # directory ("could not open working directory"), so run it from inside the
+    # prefix and hand it a Windows path.
+    idmTempDir="$winePfx/drive_c/temp"
+    ensureDir "$idmTempDir"
+    cp -f -- "$installer" "$idmTempDir/afi-idm-setup.exe"         || die "Could not stage the Identity Manager installer." "$afiExitError"
+
     logInfo "Installing the Autodesk Identity Manager (unattended)..."
-    if ! timeout -k 2m 10m "$idmRunner" "$installer" --mode unattended \
+    if ! ( cd "$idmTempDir"         && timeout -k 2m 10m "$idmRunner" 'C:\temp\afi-idm-setup.exe' --mode unattended ) \
         >>"$logDir/idm-install.log" 2>&1; then
         die "The Identity Manager installer failed." "$afiExitError" \
             "See $logDir/idm-install.log"

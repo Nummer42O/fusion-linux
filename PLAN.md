@@ -755,3 +755,40 @@ diagnosis and no longer has a purpose.
 A caveat recorded for the future: the CDN exposes no directory listing (`404`
 on the IDSDK paths), so a new Identity Manager can only be picked up by bumping
 the pinned UPI2 and checksum deliberately.
+
+### Branch test/wine-fix: prebuilt runner and Identity Manager on stock Wine
+
+While testing the `wine-fix` runtime (native window borders, sign-in without a
+container) two problems surfaced.
+
+**The prebuilt runner carries an update wrapper.** The June release we pinned
+(`Pre_Build_Wine/Proton_01.06.26`) ships `bin/wineboot` as a shell script that
+asks "You are using an outdated version…" on `--init`, opens the project page
+and runs `kill $PPID` when accepted, otherwise `exec wineboot-bin`. It comes from
+their documented update flow (a `fusion-runner.conf` next to the runner is
+compared against the newest release), and it fired because we extract the archive
+ourselves without writing that file. Current release `Version_3` ships
+`bin/wineboot` as a symlink to `wine` and has no `wineboot-bin` at all, so the
+wrapper is gone upstream.
+
+Decision: pin `Version_3` with a SHA-256, and do not add a `wineboot-bin` guard
+(the prompt no longer exists and a guard would only mask a future re-introduction
+silently — an obvious failure is better).
+
+**The prebuilt runner requires glibc 2.38.** `lib/wine/x86_64-unix/ntdll.so`
+imports `GLIBC_2.38` in both releases, so it cannot run on Ubuntu 22.04 (2.35).
+`--runtime-source=auto` used to prefer the download unconditionally, which is how
+this was hit.
+
+Decision: `installGlibcAtLeast` (numeric compare via `sort -V`); `auto` builds
+locally when the host glibc is too old, and an explicit `prebuilt` fails with a
+hint to use `build`.
+
+**The Identity Manager installer crashed on stock Wine** (`exit=139`, no Wine
+trace, `--help` included): running it from a host directory makes Wine report
+`could not open working directory`, and the InstallBuilder payload dumps core.
+The same binary installs cleanly when started from inside the prefix.
+
+Decision: stage it at `drive_c/temp/afi-idm-setup.exe`, run from that directory
+with `C:\\temp\\afi-idm-setup.exe`, and delete the copy afterwards. Verified on
+the branch: 1.19.2 installed, registry key written, `quitOnIdleDelay` 5 minutes.
