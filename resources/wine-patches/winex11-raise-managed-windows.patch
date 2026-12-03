@@ -1,0 +1,98 @@
+Raise managed windows on the X side when Win32 raises them without activation.
+
+window_set_config() returns early for a managed window whose rect did not
+change, so a pure z-order change never reaches X. Wine leaves the stacking of
+managed windows to the window manager, which only raises a window when it gets
+activated. A window that is raised without activation therefore stays wherever
+X has it, usually in creation order.
+
+Autodesk Fusion hits this with every modal dialog. It shows the dialog, then a
+layered dimming overlay owned by the main window (alpha 76), and finally raises
+the dialog above the overlay with SetWindowPos(HWND_TOP, SWP_NOACTIVATE). Win32
+ends up with the dialog on top, but in X the overlay was created later and stays
+above it. KWin happens to raise the focused dialog itself; without a window
+manager, under xwayland-satellite (niri) and in other setups the dialog stays
+hidden behind the overlay, which is drawn solid black wherever no compositor
+applies _NET_WM_WINDOW_OPACITY. The tool palettes, which
+winex11-owned-tool-windows.patch makes managed, are affected the same way.
+
+After window_set_config() a raise is requested with a plain CWStackMode Above
+when Win32 put the window at the top of the z-order. configure_serial is left
+alone, so a window manager that sends no ConfigureNotify for a restack cannot
+stall the config synchronisation. The raise is only requested while the window
+belongs to the foreground process: when the user works in another application,
+the foreground window is the desktop window and nothing is raised, so an
+application can never lift itself above the one in use.
+
+Measured on a rootful Xwayland without window manager: before, the Save dialog
+area was black (0,0,0) with the overlay above the dialog in X; after, the
+dialog is on top in Win32 and X and drawn normally. KWin behaves as before.
+
+The same raise is requested once a managed window shown without activation is
+mapped and Win32 has it on top. The one from window_set_config() comes before
+the map, and KWin puts a window mapped without activation below the
+active one. Fusion's ribbon dropdowns are owned tool windows, so after a click
+into the Browser palette the next dropdown opened behind it.
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -1877,6 +1877,38 @@ static BOOL handle_state_change( unsigned long serial, unsigned long *expect_ser
+     return TRUE;
+ }
+ 
++/* window_set_config() leaves the stacking of managed windows to the window manager, which only
++ * raises a window when it gets activated. Windows raised or shown without activation, such as a
++ * modal dialog an application lifts back above its dimming overlay, tool palettes above their
++ * owner, or a dropdown opened while one of those palettes is active, then stay wherever X or the
++ * window manager put them. Request the raise, but only while the window belongs to the foreground
++ * process, so that an application never lifts itself above the one the user is working in. */
++static void raise_managed_window( struct x11drv_win_data *data )
++{
++    XWindowChanges changes = { .stack_mode = Above };
++    HWND foreground = NtUserGetForegroundWindow();
++    DWORD pid, foreground_pid;
++
++    if (!data->managed || !data->whole_window || data->embedded) return;
++    NtUserGetWindowThread( data->hwnd, &pid );
++    if (!foreground || !NtUserGetWindowThread( foreground, &foreground_pid ) || pid != foreground_pid) return;
++
++    TRACE( "raising managed window %p/%lx\n", data->hwnd, data->whole_window );
++    XReconfigureWMWindow( data->display, data->whole_window, data->vis.screen, CWStackMode, &changes );
++}
++
++/* check if an owned window is the topmost visible top-level window in Win32, while its owner is
++ * enabled; a disabled owner has a modal dialog open, which has to stay above its owned windows */
++static BOOL is_owned_win32_top( HWND hwnd )
++{
++    HWND owner = NtUserGetWindowRelative( hwnd, GW_OWNER ), prev;
++
++    if (!owner || (NtUserGetWindowLongW( owner, GWL_STYLE ) & WS_DISABLED)) return FALSE;
++    for (prev = NtUserGetWindowRelative( hwnd, GW_HWNDPREV ); prev; prev = NtUserGetWindowRelative( prev, GW_HWNDPREV ))
++        if (NtUserGetWindowLongW( prev, GWL_STYLE ) & WS_VISIBLE) return FALSE;
++    return TRUE;
++}
++
+ void window_wm_state_notify( struct x11drv_win_data *data, unsigned long serial, UINT value, Time time )
+ {
+     UINT *desired = &data->desired_state.wm_state, *pending = &data->pending_state.wm_state, *current = &data->current_state.wm_state;
+@@ -1898,6 +1930,13 @@ void window_wm_state_notify( struct x11drv_win_data *data, unsigned long serial,
+     /* send any pending changes from the desired state */
+     window_request_desired_state( data );
+ 
++    /* A window mapped without activation goes wherever the window manager puts it, KWin puts
++     * it below the active window, e.g. a dropdown below the palette the user just clicked. The
++     * raise from window_set_config() came before the map. */
++    if (data->current_state.wm_state == NormalState && !data->current_state.activate &&
++        is_owned_win32_top( data->hwnd ))
++        raise_managed_window( data );
++
+     if (data->current_state.wm_state == NormalState) NtUserSetProp( data->hwnd, focus_time_prop, (HANDLE)time );
+     else if (!data->wm_state_serial) NtUserRemoveProp( data->hwnd, focus_time_prop );
+ }
+@@ -2176,6 +2215,7 @@ static void sync_window_position( struct x11drv_win_data *data, UINT swp_flags,
+                                         window_rect.top - old_rects->window.top );
+ 
+     window_set_config( data, new_rect, above );
++    if (above && (style & WS_VISIBLE)) raise_managed_window( data );
+ }
+ 
+ 

@@ -1073,3 +1073,21 @@ Both patches are now bundled in `resources/wine-patches/` and applied by
 attribution live in the patch headers and in the README table. Rebuild pending to
 verify: black overlay gone, rectangles/picking correct on both canvases, and the
 edge highlight present on the DXVK canvas.
+
+### Follow-up: the modal dialog stayed behind the dimming overlay (2026-12-03)
+
+After adopting the dimmer patch the four canvas checks passed on the DXVK canvas
+(highlight, rectangles, picking, panels), but "New Design" and "Open File" still
+showed a black box. The fork's fix series has a second, separate cause:
+
+- Fusion shows the dialog, then a layered dimming overlay owned by the main
+  window, then raises the dialog above the overlay with
+  `SetWindowPos(HWND_TOP, SWP_NOACTIVATE)`. `window_set_config()` returns early
+  for a managed window whose rectangle did not change, so a pure z-order change
+  never reaches X; the overlay was created later and stays above the dialog.
+  `winex11-raise-managed-windows.patch` raises the managed window on the X side.
+
+Bundled now (four patches total) and rebuilt in 17 s thanks to ccache.
+Their other two patches (`winex11-owned-tool-windows`,
+`server-expose-keep-owned-above-owner`) address palette stacking and were left
+out until we see that problem.

@@ -459,10 +459,11 @@ The `wine-fix` runtime therefore carries three bundled patches
 | `wine-offscreen-swap-sync.patch` | completes an offscreen EGL swap before Wine copies it to the parent window — rectangles and picking are correct on the OpenGL canvas |
 | `win32u-vulkan-wait-for-present.patch` | the same for the Vulkan/DXVK present path, which is what the canvas uses with `--gpu nvidia`/`--gpu amd` |
 | `winex11-owned-toolwindow-not-fullscreen.patch` | an owned tool window that covers the monitor (Fusion dims its main window while a modal dialog is open) is no longer treated as fullscreen and raised above the dialog, which used to leave a black, unclosable rectangle |
+| `winex11-raise-managed-windows.patch` | Fusion raises its modal dialog above the dimming overlay with `SWP_NOACTIVATE`; that pure z-order change never reached X, so the overlay stayed on top and the dialog was invisible (the black box on “New Design”) |
 
-The first is adapted from cryinkfly/Autodesk-Fusion-360-on-Linux#723, the second
-and third come from the Lolig4 fork whose runner this installer also uses. Proton
-builds do not carry these patches yet.
+The first is adapted from cryinkfly/Autodesk-Fusion-360-on-Linux#723, the others
+come from the Lolig4 fork whose runner this installer also uses. Proton builds do
+not carry these patches yet.
 
 One gap remains, and it depends on the canvas driver:
 

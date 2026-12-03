@@ -773,7 +773,7 @@ assertContains "$(cat "$offscreenPatch")" "x11drv_egl_surface_swap" \
 assertContains "$(cat "$offscreenPatch")" "p_eglSwapInterval" \
     "the bundled patch must force the swap interval for offscreen surfaces"
 for bundled in "wine-offscreen-swap-sync.patch" "winex11-owned-toolwindow-not-fullscreen.patch" \
-    "win32u-vulkan-wait-for-present.patch"; do
+    "win32u-vulkan-wait-for-present.patch" "winex11-raise-managed-windows.patch"; do
     assertPresent "$baseDir/resources/wine-patches/$bundled" \
         "the bundled Wine patch $bundled must be shipped"
 done

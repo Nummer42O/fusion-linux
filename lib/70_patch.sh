@@ -17,10 +17,14 @@ afiCaptionlessPatchPath=""
 #   Lolig4 fork).
 # - win32u-vulkan-wait-for-present: same one-frame problem for the Vulkan/DXVK
 #   present path, which is what Fusion's canvas uses with --gpu nvidia/amd.
+# - winex11-raise-managed-windows: Fusion raises its modal dialog above the
+#   dimming overlay with SWP_NOACTIVATE, a pure z-order change that never reached
+#   X, so the overlay stayed on top and the dialog was invisible (black box).
 readonly afiBundledPatchNames=(
     "wine-offscreen-swap-sync.patch"
     "winex11-owned-toolwindow-not-fullscreen.patch"
     "win32u-vulkan-wait-for-present.patch"
+    "winex11-raise-managed-windows.patch"
 )
 
 function patchApply {
