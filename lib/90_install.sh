@@ -4,7 +4,11 @@
 # Fusion installation pipeline.
 #
 
-readonly afiPrebuiltWineUrl="https://github.com/Lolig4/Autodesk-Fusion-360-for-Linux/releases/download/Pre_Build_Wine%2FProton_01.06.26/fusion-wine-build.tar.gz"
+readonly afiPrebuiltWineUrl="https://github.com/Lolig4/Autodesk-Fusion-360-for-Linux/releases/download/Version_3/fusion-wine-build.tar.gz"
+readonly afiPrebuiltWineSha256="9fdce4df30d59bae6ba74568acb9299b0d56ca901a65925c3b5ed6cde26d9394"
+# The prebuilt runner is linked against GLIBC_2.38 (Ubuntu 24.04 and newer);
+# older distributions must build the runtime locally.
+readonly afiPrebuiltWineMinGlibc="2.38"
 readonly afiPrebuiltProtonUrl="https://github.com/Lolig4/Autodesk-Fusion-360-for-Linux/releases/download/Pre_Build_Wine%2FProton_01.06.26/GE-Proton11-Fusion.tar.gz"
 
 gpuDriver="OpenGL"
@@ -40,16 +44,40 @@ function installCheckDisk {
     fi
 }
 
+# Reports the preferred GPU vendor for lspci-style lines on stdin. A hybrid
+# laptop lists its integrated GPU first, so taking the first match would pick the
+# iGPU; NVIDIA and AMD are preferred over Intel, in that order.
+function installGpuVendorFromList {
+    local line
+    local nvidia=0 amd=0 intel=0
+
+    while IFS= read -r line; do
+        case "$line" in
+            *NVIDIA*) nvidia=1 ;;
+            *AMD*|*ATI*) [ "$amd" -eq 1 ] || amd=1 ;;
+            *Intel*) [ "$intel" -eq 1 ] || intel=1 ;;
+        esac
+    done
+
+    if ((nvidia == 1)); then
+        printf 'NVIDIA'
+    elif ((amd == 1)); then
+        printf 'AMD'
+    elif ((intel == 1)); then
+        printf 'Intel'
+    fi
+}
+
+function installDetectGpuVendor {
+    command -v lspci >/dev/null 2>&1 || return 1
+    lspci 2>/dev/null | grep -E 'VGA|3D|Display' | installGpuVendorFromList
+}
+
 function installResolveGpu {
     local vendor="${optGpu:-auto}"
 
     if [[ "$vendor" == "auto" ]]; then
-        if command -v lspci >/dev/null 2>&1; then
-            vendor="$(lspci 2>/dev/null \
-                | grep -E 'VGA|3D|Display' \
-                | grep -oE 'NVIDIA|AMD|Intel' \
-                | head -n1)"
-        fi
+        vendor="$(installDetectGpuVendor || true)"
     fi
 
     case "$vendor" in
@@ -58,7 +86,7 @@ function installResolveGpu {
         *) gpuDriver="OpenGL" ;;
     esac
 
-    summaryAddNote "GPU driver selection: $gpuDriver"
+    summaryAddNote "GPU driver selection: $gpuDriver${vendor:+ ($vendor)}"
     stateRecordSystem "gpu" "$gpuDriver"
 }
 
@@ -95,6 +123,18 @@ function installRuntimeDownloadPrompt {
     fi
 }
 
+# Reports whether the host glibc satisfies the prebuilt runtime. Compares the
+# version reported by ldd numerically (2.38 > 2.9, which string sorting gets
+# wrong).
+function installGlibcAtLeast {
+    local want="$1"
+    local have
+
+    have="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{ print $2 }')"
+    [[ -n "$have" ]] || return 1
+    [[ "$(printf '%s\n%s\n' "$want" "$have" | sort -V | tail -n1)" == "$have" ]]
+}
+
 function installResolveWineFixRuntime {
     local archive="$afiDownloadDir/fusion-wine-build.tar.gz"
 
@@ -118,10 +158,30 @@ function installResolveWineFixRuntime {
         build)
             buildWine
             ;;
-        prebuilt|auto)
+        auto)
+            if installGlibcAtLeast "$afiPrebuiltWineMinGlibc"; then
+                installRuntimeDownloadPrompt \
+                    "Download the prebuilt patched Wine runtime?"
+                downloadFetch "fusion-wine-build.tar.gz" "$afiPrebuiltWineUrl" \
+                    "$afiDownloadDir" "$afiPrebuiltWineSha256"
+                rm -rf -- "$afiWineBuildDir"
+                if ! tar -xf "$archive" -C "$afiWorkDir"; then
+                    die "Could not extract the patched Wine runtime." "$afiExitError"
+                fi
+            else
+                logInfo "Host glibc is older than $afiPrebuiltWineMinGlibc; building patched Wine instead of downloading it."
+                buildWine
+            fi
+            ;;
+        prebuilt)
+            installGlibcAtLeast "$afiPrebuiltWineMinGlibc" \
+                || die "The prebuilt Wine runtime needs glibc $afiPrebuiltWineMinGlibc or newer." \
+                    "$afiExitError" \
+                    "Use --runtime-source build to compile it for this system."
             installRuntimeDownloadPrompt \
                 "Download the prebuilt patched Wine runtime?"
-            downloadFetch "fusion-wine-build.tar.gz" "$afiPrebuiltWineUrl"
+            downloadFetch "fusion-wine-build.tar.gz" "$afiPrebuiltWineUrl" \
+                "$afiDownloadDir" "$afiPrebuiltWineSha256"
             rm -rf -- "$afiWineBuildDir"
             if ! tar -xf "$archive" -C "$afiWorkDir"; then
                 die "Could not extract the patched Wine runtime." "$afiExitError"
@@ -383,6 +443,22 @@ function installRunLogged {
     fi
 }
 
+# winetricks is copied next to the installation so it keeps running if the work
+# directory is cleaned. Both the winetricks step and the dxvk step need it.
+function installWinetrickStage {
+    ((protonUmu == 1)) && return 0
+    [[ -x "$winetricksBin" ]] && return 0
+    winetricksBin="$afiInstallDir/bin/winetricks"
+    installCopyFile "$afiDownloadDir/winetricks" "$winetricksBin" 0755
+}
+
+# The winetricks helpers expect the prefix environment to be exported.
+function installWineToolEnv {
+    export WINEPREFIX="$winePfx"
+    export WINE="$wineBin"
+    export WINESERVER="$wineServerBin"
+}
+
 function installWinetricksRun {
     local log="$1"
     shift
@@ -518,16 +594,11 @@ function installStepWinetricks {
 
     downloadVerify
 
-    if ((protonUmu == 0)); then
-        winetricksBin="$afiInstallDir/bin/winetricks"
-        installCopyFile "$afiDownloadDir/winetricks" "$winetricksBin" 0755
-    fi
+    installWinetrickStage
 
     wineDownloadsDir="$winePfx/drive_c/users/$wineUser/Downloads"
 
-    export WINEPREFIX="$winePfx"
-    export WINE="$wineBin"
-    export WINESERVER="$wineServerBin"
+    installWineToolEnv
 
     logInfo "Applying the winetricks sandbox..."
     installWinetricksRun "$logDir/winetricks_sandbox.log" sandbox
@@ -561,8 +632,6 @@ function installStepWinetricks {
     fi
 
     if [[ "$gpuDriver" == "DXVK" ]]; then
-        logInfo "Installing DXVK..."
-        installWinetricksRun "$logDir/winetricks_dxvk.log" dxvk
         if ((protonUmu == 1)); then
             installRunLogged "$logDir/dxvk_registry.log" \
                 "$umuRunPath" reg import \
@@ -695,10 +764,13 @@ function installStepIdm {
     local extractDir="$afiWorkDir/fusion-idm"
     local installer=""
     local idmConfig=""
+    local idmRunner=""
+    local idmTempDir=""
 
-    if ((protonUmu != 1)); then
-        logInfo "Vendor Identity Manager: skipped (Proton runtime only)."
-        return 0
+    if ((protonUmu == 1)); then
+        idmRunner="$umuRunPath"
+    else
+        idmRunner="$wineBin"
     fi
 
     if ((optDryRun == 1)); then
@@ -726,7 +798,7 @@ function installStepIdm {
 
     installer="$source"
     if [[ "$source" != *.exe ]]; then
-        rm -rf -- "$extractDir"
+        rm -rf -- "$extractDir" "$idmTempDir/afi-idm-setup.exe"
         ensureDir "$extractDir"
         tar -xJf "$source" -C "$extractDir" \
             || die "Could not extract the Identity Manager payload." "$afiExitError"
@@ -735,8 +807,15 @@ function installStepIdm {
             || die "The Identity Manager payload does not contain the installer." "$afiExitError"
     fi
 
+    # The InstallBuilder payload crashes when Wine cannot map the current
+    # directory ("could not open working directory"), so run it from inside the
+    # prefix and hand it a Windows path.
+    idmTempDir="$winePfx/drive_c/temp"
+    ensureDir "$idmTempDir"
+    cp -f -- "$installer" "$idmTempDir/afi-idm-setup.exe"         || die "Could not stage the Identity Manager installer." "$afiExitError"
+
     logInfo "Installing the Autodesk Identity Manager (unattended)..."
-    if ! timeout -k 2m 10m "$umuRunPath" "$installer" --mode unattended \
+    if ! ( cd "$idmTempDir"         && timeout -k 2m 10m "$idmRunner" 'C:\temp\afi-idm-setup.exe' --mode unattended ) \
         >>"$logDir/idm-install.log" 2>&1; then
         die "The Identity Manager installer failed." "$afiExitError" \
             "See $logDir/idm-install.log"
@@ -754,6 +833,43 @@ function installStepIdm {
     stateRecordArtifact "$(dirname "$idmConfig")"
     summaryAddNote "Vendor Identity Manager installed (sign-in can complete)"
     logSuccess "Vendor Identity Manager installed"
+}
+
+# Fusion's QtWebEngine panels (Data Panel, Notification Area) render through
+# ANGLE/D3D11. Proton ships DXVK; stock Wine falls back to its builtin D3D11,
+# which ends up in the GL/EGL path and paints nothing. So DXVK is required on the
+# Wine runtimes regardless of the driver chosen for the canvas.
+function installDxvkMarkerPath {
+    printf '%s' "$winePfx/.afi-dxvk-installed"
+}
+
+function installDxvkCheck {
+    ((protonUmu == 1)) && return 0
+    [[ -f "$(installDxvkMarkerPath)" ]]
+}
+
+function installStepDxvk {
+    local logDir="$afiInstallDir/logs"
+
+    if ((protonUmu == 1)); then
+        return 0
+    fi
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would install DXVK for the QtWebEngine panels"
+        return 0
+    fi
+
+    downloadVerify
+    installWinetrickStage
+    installWineToolEnv
+
+    logInfo "Installing DXVK (needed by the QtWebEngine panels on Wine)..."
+    installWinetricksRun "$logDir/winetricks_dxvk.log" dxvk
+
+    : >"$(installDxvkMarkerPath)"
+    summaryAddNote "DXVK installed for the QtWebEngine panels"
+    logSuccess "DXVK installed"
 }
 
 function installStepClient {
@@ -999,6 +1115,7 @@ function installWriteLauncher {
         printf 'USER=%q\n' "$wineUser"
         printf 'export USER\n\n'
         printf '# afi-launcher-version=%s\n' "$afiLauncherVersion"
+        printf 'WINESERVER=%q\n' "$wineServerBin"
         printf 'LAUNCHER=""\n'
         printf 'launcherIni="$(find "$WINEPREFIX" -name FusionLauncher.exe.ini -printf "%%T+ %%p\\n" 2>/dev/null | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'
         printf 'if [[ -n "$launcherIni" ]] && command -v iconv >/dev/null 2>&1; then\n'
@@ -1031,6 +1148,22 @@ function installWriteLauncher {
         printf '        exit 6\n'
         printf '    fi\n'
         printf 'fi\n\n'
+        printf '    # A killed wineserver can leave winedevice.exe behind and wedge the\n'
+        printf '    # prefix; the lock above guarantees no other instance of this\n'
+        printf '    # installation is running, so anything left belongs to a dead session.\n'
+        printf '    if [[ -n "$WINESERVER" ]]; then\n'
+        printf '        stalePid="$("$WINESERVER" -p 2>/dev/null || true)"\n'
+        printf '        if [[ -n "$stalePid" ]]; then\n'
+        printf '            echo "Ending a previous Wine session (pid $stalePid) before starting." >&2\n'
+        printf '            "$WINESERVER" -k >/dev/null 2>&1 || true\n'
+        printf '            sleep 2\n'
+        printf '        fi\n'
+        printf '    fi\n'
+        printf '    for staleProc in $(pgrep -f "[w]inedevice.exe" 2>/dev/null || true); do\n'
+        printf '        if tr "\\0" "\\n" <"/proc/$staleProc/environ" 2>/dev/null | grep -qxF "WINEPREFIX=$WINEPREFIX"; then\n'
+        printf '            kill "$staleProc" 2>/dev/null || true\n'
+        printf '        fi\n'
+        printf '    done\n\n'
         printf 'startedAt="$(date -Iseconds)"\n'
         printf 'if [[ -n "$PROTON" ]]; then\n'
         printf "    PATH=%q:\$PATH\n" "$afiInstallDir/bin"
@@ -1055,6 +1188,7 @@ function installWriteLauncher {
         printf '        sleep 8\n'
         printf '        : >"$sessionClosedFlag"\n'
         printf '        pkill -f wineserver >/dev/null 2>&1 || true\n'
+        printf '        if [[ -n "$WINESERVER" ]]; then "$WINESERVER" -k >/dev/null 2>&1 || true; fi\n'
         printf '        pkill -f "umu/umu-run" >/dev/null 2>&1 || true\n'
         printf '        pkill -f "srt-bwrap|pv-adverb|pressure-vessel" >/dev/null 2>&1 || true\n'
         printf '    ) &\n'
@@ -1165,7 +1299,7 @@ function installStepDesktop {
     installWriteFile "$desktopFile" 0644 "[Desktop Entry]
 Version=1.0
 Type=Application
-Name=Autodesk Fusion
+Name=Autodesk Fusion (${optRuntime:-wine}, $afiInstallId)
 Comment=Autodesk Fusion on Linux
 Exec=\"$afiInstallDir/bin/autodesk_fusion_launcher.sh\"
 Path=$afiInstallDir/bin
@@ -1178,7 +1312,7 @@ StartupNotify=true
     installWriteFile "$idmDesktop" 0644 "[Desktop Entry]
 Version=1.0
 Type=Application
-Name=Autodesk Fusion Identity Manager
+Name=Autodesk Fusion Identity Manager (${optRuntime:-wine}, $afiInstallId)
 Comment=Handles Autodesk identity callbacks
 Exec=\"$afiInstallDir/bin/autodesk_fusion_idm.sh\" %u
 MimeType=x-scheme-handler/adskidmgr;
@@ -1289,6 +1423,7 @@ function installRun {
     stepRegister "umu" "umuProtonCheck" "umuProtonPrepare" ""
     stepRegister "prefix" "" "installStepPrefix" ""
     stepRegister "winetricks" "" "installStepWinetricks" ""
+    stepRegister "dxvk" "installDxvkCheck" "installStepDxvk" ""
     stepRegister "overrides" "installOverridesCheck" "installStepOverrides" ""
     stepRegister "idm" "installIdmCheck" "installStepIdm" ""
     stepRegister "client" "installClientCheck" "installStepClient" ""
@@ -1306,6 +1441,7 @@ function installRun {
     stepRun "umu"
     stepRun "prefix"
     stepRun "winetricks"
+    stepRun "dxvk"
     stepRun "overrides"
     stepRun "idm"
     stepRun "client"

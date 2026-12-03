@@ -44,23 +44,35 @@ function stateSanitize {
     printf '%s' "$value"
 }
 
+# Serialises installer runs. A flock would be simpler, but the lock descriptor is
+# inherited by every child process - wineserver keeps it open long after the
+# installer exits - so the lock would outlive the run and block the next one.
+# A directory with the owner PID disappears with the process, and a leftover
+# directory can be recognised as stale by checking whether that PID still lives.
 function stateLock {
-    if ! command -v flock >/dev/null 2>&1; then
-        die "The 'flock' command is required for state locking." \
-            "$afiExitError" \
-            "Install util-linux and retry."
+    local owner=""
+
+    ensureDir "$afiStateHome"
+
+    if mkdir "$afiStateLockDir" 2>/dev/null; then
+        :
+    else
+        owner="$(cat "$afiStateLockDir/pid" 2>/dev/null || true)"
+        if [[ -n "$owner" ]] && kill -0 "$owner" 2>/dev/null; then
+            die "Another installer run is already active (pid $owner)."                 "$afiExitError"                 "Wait for it to finish or remove the stale lock: $afiStateLockDir"
+        fi
+        logWarn "Removing a stale installer lock (pid ${owner:-unknown} is gone)."
+        rm -rf -- "$afiStateLockDir"
+        mkdir "$afiStateLockDir" 2>/dev/null             || die "Cannot create the state lock: $afiStateLockDir" "$afiExitError"
     fi
 
-    if ! exec 9>"$afiStateLockFile"; then
-        die "Cannot create the state lock file: $afiStateLockFile" \
-            "$afiExitError"
-    fi
+    printf '%s\n' "$$" >"$afiStateLockDir/pid" 2>/dev/null || true
+}
 
-    if ! flock -n 9; then
-        die "Another installer run is already active." \
-            "$afiExitError" \
-            "Wait for it to finish or remove the stale lock: $afiStateLockFile"
-    fi
+function stateUnlock {
+    [[ -n "${afiStateLockDir:-}" && -d "$afiStateLockDir" ]] || return 0
+    [[ "$(cat "$afiStateLockDir/pid" 2>/dev/null || true)" == "$$" ]] || return 0
+    rm -rf -- "$afiStateLockDir"
 }
 
 function stateInit {

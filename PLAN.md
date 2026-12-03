@@ -755,3 +755,171 @@ diagnosis and no longer has a purpose.
 A caveat recorded for the future: the CDN exposes no directory listing (`404`
 on the IDSDK paths), so a new Identity Manager can only be picked up by bumping
 the pinned UPI2 and checksum deliberately.
+
+### Branch test/wine-fix: prebuilt runner and Identity Manager on stock Wine
+
+While testing the `wine-fix` runtime (native window borders, sign-in without a
+container) two problems surfaced.
+
+**The prebuilt runner carries an update wrapper.** The June release we pinned
+(`Pre_Build_Wine/Proton_01.06.26`) ships `bin/wineboot` as a shell script that
+asks "You are using an outdated version…" on `--init`, opens the project page
+and runs `kill $PPID` when accepted, otherwise `exec wineboot-bin`. It comes from
+their documented update flow (a `fusion-runner.conf` next to the runner is
+compared against the newest release), and it fired because we extract the archive
+ourselves without writing that file. Current release `Version_3` ships
+`bin/wineboot` as a symlink to `wine` and has no `wineboot-bin` at all, so the
+wrapper is gone upstream.
+
+Decision: pin `Version_3` with a SHA-256, and do not add a `wineboot-bin` guard
+(the prompt no longer exists and a guard would only mask a future re-introduction
+silently — an obvious failure is better).
+
+**The prebuilt runner requires glibc 2.38.** `lib/wine/x86_64-unix/ntdll.so`
+imports `GLIBC_2.38` in both releases, so it cannot run on Ubuntu 22.04 (2.35).
+`--runtime-source=auto` used to prefer the download unconditionally, which is how
+this was hit.
+
+Decision: `installGlibcAtLeast` (numeric compare via `sort -V`); `auto` builds
+locally when the host glibc is too old, and an explicit `prebuilt` fails with a
+hint to use `build`.
+
+**The Identity Manager installer crashed on stock Wine** (`exit=139`, no Wine
+trace, `--help` included): running it from a host directory makes Wine report
+`could not open working directory`, and the InstallBuilder payload dumps core.
+The same binary installs cleanly when started from inside the prefix.
+
+Decision: stage it at `drive_c/temp/afi-idm-setup.exe`, run from that directory
+with `C:\\temp\\afi-idm-setup.exe`, and delete the copy afterwards. Verified on
+the branch: 1.19.2 installed, registry key written, `quitOnIdleDelay` 5 minutes.
+
+### Follow-up: handler naming, xdg-mime fallback, doctor wording (2026-12-03)
+
+Three small findings from the wine-fix test:
+
+- **Two installations registered identically named `adskidmgr` handlers**, so the
+  browser showed a chooser where both entries read the same. The desktop entry
+  now carries the runner and install id:
+  `Autodesk Fusion Identity Manager (<runtime>, <install id>)`.
+- **`xdg-mime query default` still reported the older handler** while `gio mime`
+  and `~/.config/mimeapps.list` named the new one. Cause: when the entry in
+  `mimeapps.list` is not resolvable by xdg-utils' `desktop_file_to_binary`, it
+  falls back to `mimeinfo.cache`, whose entries are ordered by file name - and
+  the older install id sorts first. Browsers resolve through GIO, so the callback
+  path was correct; left as is (cosmetic) instead of fighting xdg-utils.
+- **`doctor` warned `Patched Wine available`** because it looked for the runtime
+  in the *current* work directory, which need not be the one used at install
+  time. It now trusts the artefact path recorded in the manifest and only falls
+  back to `$WORK_DIR/fusion-wine-build/bin/wine`, with the path in the message.
+
+### Follow-up: distinct desktop names and a wedged prefix (2026-12-03)
+
+Two observations from launching by hand:
+
+- the *application* entries were also identically named, so two installations
+  were indistinguishable in the menu. They now carry the runner and install id,
+  `Autodesk Fusion (<runtime>, <install id>)`, mirroring the identity handler.
+- one launch stalled at "Initializing" while only one window was visible. The
+  prefix had four orphaned `winedevice.exe` and **no wineserver**: killing
+  `wineserver` leaves those daemons behind, and nothing cleaned them up, so the
+  next start inherited a half-dead session (no AppLog was even created).
+
+The launcher now, right after taking its single-instance lock:
+
+- runs `wineserver -p`; when a server is still alive it logs it and ends that
+  session with `wineserver -k` (safe: the lock proves no instance of *this*
+  installation is running);
+- kills leftover `winedevice.exe` whose `/proc/<pid>/environ` names the same
+  `WINEPREFIX`, so the other installation on the same machine is untouched;
+- and its teardown calls `wineserver -k` as well, not only `pkill wineserver`.
+
+Launcher version 14.
+
+### Follow-up: the Data Panel and Notification Area stay blank on stock Wine (2026-12-03)
+
+Reported after the wine-fix sign-in: both panels open as empty boxes in Fusion's
+background colour. Investigation:
+
+- the panels are QtWebEngine views whose data layer is **FremontJs**, a Node.js
+  server started as `NODEJS/node.exe … lib.fremont.nodejs.js -s ws -p <port>`;
+- that server is healthy: `node.exe --version` returns `v22.22.0`, the process
+  listens and holds its WebSocket connection (observed as an ESTAB socket), and
+  the component registry request now succeeds
+  (`GET 200 …/fcdr/v1/components?clientId=Fremont`);
+- the renderer spins at ~190 % CPU and Fusion's stderr shows
+  `libEGL warning: egl: failed to create dri2 screen`;
+- `QTWEBENGINE_CHROMIUM_FLAGS` is a dead end: the renderer's argv is Fusion's own
+  (`--no-sandbox`, `--webengine-schemes`, `--enable-features=…`), so
+  `--disable-gpu` never arrives;
+- `LIBGL_ALWAYS_SOFTWARE=1` cuts the spin from 186 % to 38 % but makes Fusion
+  page-fault, because it explicitly requests a hardware device.
+
+Control experiment: the **Proton** installation renders both panels (after a
+short delay) and its log has no FremontJs health-check failure.
+
+Decision: stop here. This is QtWebEngine-under-Wine rendering, not a data or
+login defect; the two runtimes now cover both cases — Proton for full UI,
+`wine-fix` for native window frames. Documented in the README together with the
+operational rule that only one installation may run at a time (Fusion asks to
+suspend the other session, since the two share host-level state).
+
+### Correction: the blank panels are a missing DXVK, not a Wine limitation (2026-12-03)
+
+Supersedes “the Data Panel and Notification Area stay blank on stock Wine”.
+Stopping there was wrong; the missing piece was D3D11.
+
+- QtWebEngine renders through ANGLE -> D3D11. The `wine-fix` prefix had Wine's
+  builtin `d3d11.dll`/`dxgi.dll`, the Proton prefix had DXVK - which is exactly
+  why Proton painted the panels and Wine did not.
+- `installer --runtime wine-fix` only installed DXVK when `--gpu` selected `DXVK`
+  for the *canvas*. On this machine GPU detection picked OpenGL (Intel iGPU), so
+  DXVK was never installed. After `winetricks dxvk` the panels render.
+
+The earlier observations still hold and are why environment tricks cannot help:
+Fusion replaces `QTWEBENGINE_CHROMIUM_FLAGS` with its own list, and
+`LIBGL_ALWAYS_SOFTWARE=1` makes Fusion page-fault.
+
+Decision: new `dxvk` step (after `winetricks`, before `overrides`) that installs
+DXVK on `wine` and `wine-fix`, marked by `<prefix>/.afi-dxvk-installed` so a
+resume skips it and an existing installation picks it up on the next `install`.
+Proton needs nothing. The `--gpu` path keeps using its own `DXVK.reg` import.
+
+### Follow-up: prefer a dedicated GPU in `--gpu auto` (2026-12-03)
+
+Detection took the first vendor found in `lspci | grep -E 'VGA|3D|Display'`, and a
+hybrid laptop lists its integrated GPU first: the Ideapad reported Intel Alder
+Lake before the GeForce RTX 3050 Ti, so `auto` selected OpenGL for the iGPU.
+
+Both devices are `VGA compatible controller`, so the PCI class does not separate
+them; vendor preference does. `installGpuVendorFromList` now scores all entries
+(NVIDIA, then AMD, then Intel) and `installResolveGpu` reports the outcome in the
+summary, e.g. `GPU driver selection: DXVK (NVIDIA)`. No extra tool calls — the
+same single `lspci`.
+
+Consequence: a *fresh* installation on a hybrid laptop now selects DXVK for the
+canvas (`--gpu intel|nvidia|amd` overrides it). Existing installations are not
+affected: the options file is only copied from the client step, which a resume
+skips.
+
+### Known issue: the DXVK canvas feels worse than OpenGL (2026-12-03)
+
+A fresh `wine-fix` installation on the Ideapad, where the new `--gpu auto`
+preferred the RTX 3050 Ti and therefore wrote `VirtualDeviceDx11`, renders the
+panels better but the **work area** worse than the OpenGL/iGPU installation:
+
+- selection rectangles do not disappear when the left mouse button is released,
+- selecting edges with a tool active is very laggy,
+- selecting a sketch plane is offset from the pointer position.
+
+The Data Panel and Notification Area render and feel more responsive than before
+(DXVK is installed by the `dxvk` step either way).
+
+To revisit after the merge, before the Ubuntu 24.04 test. Note that the two
+concerns are now independent: `--gpu intel` keeps the OpenGL canvas while the
+`dxvk` step still installs DXVK for the panels, so a hybrid laptop can have both
+the responsive panels and the familiar canvas. Worth checking next:
+
+- `--gpu intel` on this hardware (expects panels to render, canvas as before),
+- `dxvk.conf` tuning (e.g. `dxgi.maxFrameLatency`, `d3d11.cachedDynamicResources`),
+- DXVK version differences and `PROTON_ENABLE_NVAPI`-style extras,
+- whether the offset selection is a DPI/`device-scale-factor` problem instead.

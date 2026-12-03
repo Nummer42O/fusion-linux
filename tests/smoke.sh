@@ -611,6 +611,127 @@ assertContains "$idmUrl" "dds.autodesk.com/NetSWDLD/ODIS/prd/1.0/IDSDK/" \
     "the Identity Manager must come from the public Autodesk CDN"
 pass "vendor Identity Manager step"
 
+glibcLow="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    installGlibcAtLeast 2.1 && printf yes || true
+)"
+[[ "$glibcLow" == "yes" ]] || fail "installGlibcAtLeast must accept an older requirement"
+glibcHigh="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    installGlibcAtLeast 9.99 && printf yes || true
+)"
+[[ -z "$glibcHigh" ]] || fail "installGlibcAtLeast must reject a newer requirement"
+wineUrl="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    printf "%s %s" "$afiPrebuiltWineUrl" "$afiPrebuiltWineSha256"
+)"
+assertContains "$wineUrl" "releases/download/Version_3/fusion-wine-build.tar.gz"     "the prebuilt Wine must be pinned to the release without the update wrapper"
+assertContains "$wineUrl" "9fdce4df30d59bae6ba74568acb9299b0d56ca901a65925c3b5ed6cde26d9394"     "the prebuilt Wine must be checksum pinned"
+pass "prebuilt Wine pin and glibc guard"
+
+lockHome="$tmpDir/lock-home"
+mkdir -p "$lockHome"
+staleLockOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    afiStateHome="$lockHome"
+    afiStateLockDir="$lockHome/lock.d"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    mkdir -p "$afiStateLockDir"
+    echo 999999 >"$afiStateLockDir/pid"
+    uiInit >/dev/null 2>&1
+    stateLock && printf 'acquired'
+)"
+[[ "$staleLockOut" == "acquired" ]] \
+    || fail "stateLock must remove a lock whose owner is gone"
+liveLockOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    afiStateHome="$lockHome"
+    afiStateLockDir="$lockHome/lock.d"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    mkdir -p "$afiStateLockDir"
+    echo $$ >"$afiStateLockDir/pid"
+    uiInit >/dev/null 2>&1
+    stateLock && printf 'acquired'
+)" || true
+[[ "$liveLockOut" != *acquired* ]] \
+    || fail "stateLock must refuse a lock whose owner is alive"
+pass "state lock survives stale holders"
+
+assertContains "$(cat "$baseDir/lib/90_install.sh")" \
+    'Name=Autodesk Fusion Identity Manager (${optRuntime:-wine}, $afiInstallId)' \
+    "the adskidmgr handler must carry a distinguishing name per installation"
+assertContains "$(cat "$baseDir/lib/90_install.sh")" \
+    'Name=Autodesk Fusion (${optRuntime:-wine}, $afiInstallId)' \
+    "the Fusion desktop entry must carry a distinguishing name per installation"
+pass "adskidmgr handler naming"
+
+dxvkPrefix="$tmpDir/dxvk-prefix"
+mkdir -p "$dxvkPrefix"
+dxvkWineOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$dxvkPrefix"
+    protonUmu=0
+    installDxvkCheck && printf 'installed' || true
+)"
+[[ -z "$dxvkWineOut" ]] \
+    || fail "installDxvkCheck must report a prefix without DXVK"
+touch "$dxvkPrefix/.afi-dxvk-installed"
+dxvkWineOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$dxvkPrefix"
+    protonUmu=0
+    installDxvkCheck && printf 'installed' || true
+)"
+[[ "$dxvkWineOut" == "installed" ]] \
+    || fail "installDxvkCheck must accept an installed DXVK"
+dxvkProtonOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$tmpDir/nonexistent-prefix"
+    protonUmu=1
+    installDxvkCheck && printf 'installed' || true
+)"
+[[ "$dxvkProtonOut" == "installed" ]] \
+    || fail "installDxvkCheck must skip DXVK on Proton, which ships it"
+pass "DXVK step for the QtWebEngine panels"
+
+gpuHybrid="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    printf '%s\n' "00:02.0 VGA compatible controller: Intel Corporation Alder Lake-P" \
+        "01:00.0 3D controller: NVIDIA Corporation GA107M" \
+        | installGpuVendorFromList
+)"
+[[ "$gpuHybrid" == "NVIDIA" ]] \
+    || fail "GPU detection must prefer a dedicated NVIDIA GPU over an Intel iGPU"
+gpuAmd="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    printf '%s\n' "00:02.0 VGA compatible controller: Intel Corporation" \
+        "03:00.0 VGA compatible controller: Advanced Micro Devices [AMD/ATI] Navi" \
+        | installGpuVendorFromList
+)"
+[[ "$gpuAmd" == "AMD" ]] \
+    || fail "GPU detection must prefer AMD over Intel"
+gpuIntel="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    printf '%s\n' "00:02.0 VGA compatible controller: Intel Corporation" \
+        | installGpuVendorFromList
+)"
+[[ "$gpuIntel" == "Intel" ]] \
+    || fail "GPU detection must fall back to Intel"
+pass "GPU detection prefers a dedicated GPU"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (
@@ -651,6 +772,10 @@ assertContains "$(cat "$launcherScript")" "FusionLauncher.exe" \
     "the launcher must prefer the configured FusionLauncher.exe"
 assertContains "$(cat "$launcherScript")" "UMU_CONTAINER_NSENTER=1" \
     "the launcher must let the container publish its callback bus"
+assertContains "$(cat "$launcherScript")" "WINESERVER=" \
+    "the launcher must know the wineserver binary"
+assertContains "$(cat "$launcherScript")" "winedevice.exe" \
+    "the launcher must clean up leftover winedevice processes"
 idmScript="$launcherInstall/bin/autodesk_fusion_idm.sh"
 assertPresent "$idmScript" "the callback handler must be written"
 bash -n "$idmScript" || fail "the generated callback handler must be valid bash"

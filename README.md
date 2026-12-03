@@ -110,8 +110,12 @@ Runtime behaviour:
   installer offers to add the recorded WineHQ repository and install
   `winehq-staging`.
 - `wine-fix` uses the patched Wine runtime in `$WORK_DIR/fusion-wine-build`.
-  With `--runtime-source=auto` or `prebuilt`, a prebuilt archive can be
-  downloaded; `--runtime-source=build` builds it locally.
+  `--runtime-source=build` compiles it locally, `prebuilt` downloads a prepared
+  archive, `auto` (default) picks whichever works here: the prebuilt archive is
+  linked against **glibc 2.38** (Ubuntu 24.04 and newer), so on older systems
+  `auto` builds instead of downloading, and an explicit `prebuilt` fails with a
+  hint rather than a linker error. The archive is pinned to release `Version_3`
+  and verified by SHA-256.
 - `proton` uses `$RUNTIME_DIR/<version>` (default
   `$INSTALL_DIR/runtime/<version>`). If it is absent, a prebuilt archive or a
   local build can be used. Proton runs through **umu-launcher**, which provides
@@ -171,7 +175,11 @@ checked by `doctor` together with `mtree.txt.gz` in
 namespaces are disabled, because the container cannot start without them.
 
 `--gpu` mapping: `nvidia` and `amd` select DXVK, `intel` selects OpenGL, and
-`auto` inspects PCI devices (falling back to OpenGL).
+`auto` inspects the PCI devices reported by `lspci` (falling back to OpenGL). In
+`auto` mode a **dedicated GPU is preferred over an integrated one** — NVIDIA,
+then AMD, then Intel — because a hybrid laptop lists its iGPU first and taking
+the first match would pick that. The summary reports the decision, for example
+`GPU driver selection: DXVK (NVIDIA)`; use `--gpu` to override it.
 
 `--firefox=deb` adds the Mozilla repository and pins its package priority, then
 installs the DEB Firefox. An existing Snap Firefox is left installed; the DEB
@@ -345,12 +353,16 @@ https://dds.autodesk.com/NetSWDLD/ODIS/prd/1.0/IDSDK/DA0DAFFC-6DE7-399A-9FC9-0D1
 ```
 
 The archive holds a single file (`x64/AdskIdentityManager/AdskIdentityManager-Installer.exe`),
-which the installer runs with `--mode unattended`. This needs a display, so run
+which the installer runs with `--mode unattended`. It stages that binary inside
+`drive_c/temp` and starts it from there: the InstallBuilder payload crashes when
+Wine cannot map the caller's working directory (`could not open working
+directory`), which is the case for a run started from a host directory. This needs a display, so run
 the installation from your desktop session. To use a package you already have
 (Autodesk Account → Product Updates → *Identity Manager*, 220 MB) pass
 `--idm-installer FILE`; a `.exe` is used directly, a `tar.xz` is extracted first.
 
-The step is idempotent: it is skipped once
+The step runs for every runtime (Proton through umu, otherwise plain Wine) and
+is idempotent: it is skipped once
 `Program Files/Autodesk/AdskIdentityManager/<version>/AdskIdentityManager.config`
 exists, and it runs again after a `clean`-style reset or a new prefix.
 
@@ -405,6 +417,36 @@ There is no supported switch for this: GNOME honours the hint, and rewriting
 only read when the window is managed). Native borders therefore require the
 `wine-fix` runtime, which uses stock Wine and respects `Decorated=Y` — or simply
 accepting Proton's frames.
+
+#### QtWebEngine panels need DXVK on Wine
+
+Fusion's **Data Panel** and the **Notification Area** are QtWebEngine views that
+render through ANGLE -> D3D11. Proton ships DXVK; stock Wine falls back to its
+builtin D3D11, which ends up in the GL/EGL path, so the panels stay empty boxes:
+a renderer spins at ~190 % CPU while painting nothing and Fusion logs
+`libEGL warning: egl: failed to create dri2 screen`. The FremontJs data layer is
+not involved - its bundled Node.js server runs fine either way.
+
+`--runtime wine` and `--runtime wine-fix` therefore install **DXVK** into the
+prefix in a dedicated `dxvk` step, independent of the driver chosen for the
+canvas (`--gpu` only decides that). The step is skipped once the marker
+`<prefix>/.afi-dxvk-installed` exists, and Proton needs nothing because its
+runtime already contains DXVK.
+
+Environment variables are not a workaround:
+
+- `QTWEBENGINE_CHROMIUM_FLAGS` never reaches the renderer - Fusion substitutes
+  its own flag list (`--no-sandbox` is present, `--disable-gpu` is not);
+- `LIBGL_ALWAYS_SOFTWARE=1` stops the spin but makes Fusion page-fault, because
+  it explicitly asks for a hardware device
+  (`libEGL warning: Not allowed to force software rendering when API explicitly selects a hardware device`).
+
+#### Only one installation at a time
+
+Running two installations simultaneously (for example the `proton` and the
+`wine-fix` one) is not supported: Fusion notices the other session and asks to
+suspend it, because both share host-level state. Close one before starting the
+other. The launcher's own guard only covers *its* installation.
 
 ### `uninstall`
 

@@ -490,6 +490,7 @@ function summaryOnExit {
 
     trap - EXIT
     set +e
+    stateUnlock 2>/dev/null || true
 
     if ((afiSummaryPrinted == 1)) || ((afiSummaryArmed == 0)); then
         return 0
