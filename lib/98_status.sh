@@ -423,9 +423,41 @@ function cleanPath {
     stateJournal "clean" "removed" "$path"
 }
 
+# A manifest in the work directory is only a copy: the authoritative one lives in
+# the installation directory and, after an uninstall, in $afiStateHome/uninstalled.
+# Warn only when removing the copy would actually lose the record.
+function cleanWarnLostManifests {
+    local file id archive installDir action
+    local -a pending=()
+
+    [[ -d "$afiManifestDir" ]] || return 0
+    ((optDryRun == 1)) && return 0
+
+    for file in "$afiManifestDir"/*.manifest; do
+        [[ -f "$file" ]] || continue
+        id="$(basename -- "$file" .manifest)"
+        archive="$afiStateHome/uninstalled/$id.manifest"
+        [[ -f "$archive" ]] && continue
+
+        installDir="$(sed -n 's/^installDir=//p' "$file" 2>/dev/null | head -n1)"
+        [[ -n "$installDir" && -f "$installDir/.installer/manifest" ]] && continue
+
+        mapfile -t pending < <(sed -n 's/^pending\.[0-9]*=//p' "$file" 2>/dev/null)
+        if ((${#pending[@]} > 0)); then
+            logWarn "Removing $(basename -- "$file") loses ${#pending[@]} pending undo action(s):"
+            for action in "${pending[@]}"; do
+                logWarn "  - $action"
+            done
+        else
+            logWarn "Removing $(basename -- "$file") loses the last record of that installation."
+        fi
+    done
+}
+
 function cleanRun {
     local scope="${optCleanScope:-all}"
     local targets=()
+    local manifestRequested=0
 
     case "$scope" in
         artifacts)
@@ -436,12 +468,14 @@ function cleanRun {
             targets+=("$afiDownloadDir")
             ;;
         logs)
-            targets+=("$afiLogDir" "$afiReportDir" "$afiManifestDir")
+            targets+=("$afiLogDir" "$afiReportDir")
+            manifestRequested=1
             ;;
         all)
             targets+=("$afiWineSourceDir" "$afiWineBuildDir" \
                 "$afiProtonSourceDir" "$afiProtonBuildDir" \
-                "$afiDownloadDir" "$afiLogDir" "$afiReportDir" "$afiManifestDir")
+                "$afiDownloadDir" "$afiLogDir" "$afiReportDir")
+            manifestRequested=1
             ;;
         *)
             die "Invalid clean scope: $scope" "$afiExitUsage"
@@ -458,6 +492,12 @@ function cleanRun {
     for path in "${targets[@]}"; do
         cleanPath "$path"
     done
+
+    # Manifests go last: everything above may still need to read them.
+    if ((manifestRequested == 1)); then
+        cleanWarnLostManifests
+        cleanPath "$afiManifestDir"
+    fi
 
     logSuccess "Cleanup completed."
 }

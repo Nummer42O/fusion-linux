@@ -10,6 +10,7 @@ uninstallManifest=""
 uninstallId=""
 uninstallPrefix=""
 uninstallUndoEntries=()
+uninstallPendingUndo=()
 
 function uninstallLoadManifest {
     local dir="$1"
@@ -46,6 +47,26 @@ function uninstallListUndo {
         grep -E '^undo\.[0-9]+=' "$uninstallManifest" 2>/dev/null \
             | sort -t. -k2,2n
     )
+}
+
+# Undo entries this run deliberately left alone because the matching flag was
+# not given. They stay valid, so they are listed before the manifest goes away
+# and written into the archived copy.
+function uninstallRecordPending {
+    uninstallPendingUndo+=("$1")
+}
+
+function uninstallPendingDetails {
+    local archiveFile="$afiStateHome/uninstalled/$uninstallId.manifest"
+    local action
+
+    ((${#uninstallPendingUndo[@]} > 0)) || return 0
+
+    logWarn "${#uninstallPendingUndo[@]} recorded action(s) were not undone:"
+    for action in "${uninstallPendingUndo[@]}"; do
+        logWarn "  - $action"
+    done
+    logWarn "They stay recorded in $archiveFile"
 }
 
 function uninstallIsUserPath {
@@ -364,6 +385,7 @@ function uninstallApplyUndo {
                 if uninstallIsUserPath "$a" || ((optRemoveSystemChanges == 1)); then
                     uninstallRemoveFile "$a"
                 else
+                    uninstallRecordPending "remove $a"
                     logDebug "Skipping system file removal (use --remove-system-changes): $a"
                 fi
                 ;;
@@ -371,26 +393,51 @@ function uninstallApplyUndo {
                 if uninstallIsUserPath "$a" || ((optRemoveSystemChanges == 1)); then
                     uninstallRestoreFile "$a" "$b"
                 else
+                    uninstallRecordPending "restore $a"
                     logDebug "Skipping system file restore (use --remove-system-changes): $a"
                 fi
                 ;;
             removePyenvVersion)
-                uninstallRemovePyenvVersion "$a" "$b"
+                if ((optRemoveSystemChanges == 1)); then
+                    uninstallRemovePyenvVersion "$a" "$b"
+                else
+                    uninstallRecordPending "remove pyenv Python $a"
+                fi
                 ;;
             removeUmuRuntime)
-                uninstallRemoveUmuRuntime "$a"
+                if ((optRemoveSystemChanges == 1)); then
+                    uninstallRemoveUmuRuntime "$a"
+                else
+                    uninstallRecordPending "remove the umu runtime $a"
+                fi
                 ;;
             removePackages)
-                uninstallRemovePackages "$a" "$b"
+                if ((optRemovePackages == 1)); then
+                    uninstallRemovePackages "$a" "$b"
+                elif [[ "$a" == "apt" ]]; then
+                    uninstallRecordPending "remove packages ($a): $b"
+                fi
                 ;;
             removeArchitecture)
-                uninstallRemoveArchitecture "$a"
+                if ((optRemoveSystemChanges == 1)); then
+                    uninstallRemoveArchitecture "$a"
+                else
+                    uninstallRecordPending "remove architecture $a"
+                fi
                 ;;
             disableService)
-                uninstallDisableService "$a"
+                if ((optRemoveSystemChanges == 1)); then
+                    uninstallDisableService "$a"
+                else
+                    uninstallRecordPending "disable service $a"
+                fi
                 ;;
             gsettingsSet)
-                uninstallGsettings "$a" "$b" "$c"
+                if ((optRemoveSystemChanges == 1)); then
+                    uninstallGsettings "$a" "$b" "$c"
+                else
+                    uninstallRecordPending "revert gsettings $a=$b"
+                fi
                 ;;
             mimeDefault)
                 uninstallMimeDefault "$a" "$b"
@@ -419,6 +466,34 @@ function uninstallRemoveDesktopEntries {
     if ((optDryRun == 0)); then
         update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
     fi
+}
+
+# A handler that was kept while its desktop file still existed can be dangling by
+# the time the desktop entries are gone. A broken default is wrong regardless of
+# --remove-system-changes, so point the scheme at a surviving handler or drop the
+# entry entirely.
+function uninstallRepairMimeHandlers {
+    local scheme="x-scheme-handler/adskidmgr"
+    local current=""
+    local candidate
+
+    ((optDryRun == 1)) && return 0
+
+    current="$(xdg-mime query default "$scheme" 2>/dev/null || true)"
+    [[ -n "$current" ]] || return 0
+    [[ -f "$HOME/.local/share/applications/$current" ]] && return 0
+
+    for candidate in "$HOME"/.local/share/applications/adskidmgr-opener-*.desktop; do
+        [[ -f "$candidate" ]] || continue
+        candidate="$(basename -- "$candidate")"
+        xdg-mime default "$candidate" "$scheme" 2>/dev/null || true
+        logInfo "Reassigned $scheme to $candidate"
+        stateJournal "uninstall" "mime-reassigned" "$scheme"
+        return 0
+    done
+
+    uninstallClearMimeHandler "$scheme"
+    logInfo "Removed the dangling $scheme handler: $current"
 }
 
 function uninstallRemoveInstallDir {
@@ -450,6 +525,8 @@ function uninstallRemoveInstallDir {
 function uninstallArchiveManifest {
     local archiveDir="$afiStateHome/uninstalled"
     local archiveFile="$archiveDir/$uninstallId.manifest"
+    local action
+    local index=1
 
     if ((optDryRun == 1)); then
         logInfo "[dry-run] archive manifest to $archiveFile"
@@ -458,6 +535,19 @@ function uninstallArchiveManifest {
 
     ensureDir "$archiveDir"
     cp -f -- "$uninstallManifest" "$archiveFile" 2>/dev/null || true
+
+    # Keep what is still pending next to the record itself, so whoever reads the
+    # archive later can tell what it still owes.
+    if ((${#uninstallPendingUndo[@]} > 0)); then
+        {
+            printf '\n# not undone by this run: %s\n' "$(date -Iseconds)"
+            for action in "${uninstallPendingUndo[@]}"; do
+                printf 'pending.%d=%s\n' "$index" "$action"
+                index=$((index + 1))
+            done
+        } >>"$archiveFile"
+    fi
+
     stateJournal "uninstall" "manifest-archived" "$archiveFile"
 }
 
@@ -497,7 +587,9 @@ function uninstallOne {
 
     uninstallApplyUndo
     uninstallRemoveDesktopEntries
+    uninstallRepairMimeHandlers
     uninstallArchiveManifest
+    uninstallPendingDetails
     uninstallRemoveInstallDir "$dir"
     stateRegistryRemove "$uninstallId"
 

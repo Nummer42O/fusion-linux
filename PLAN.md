@@ -1152,3 +1152,41 @@ Rejected alternatives: dropping the overlay's visibility via
 `_NET_WM_WINDOW_OPACITY` (ignored at map time), unmapping it (too early),
 patching Fusion's D3D/Vulkan clear (out of reach), and enabling the patch by
 default (it keys off a measured alpha, so it should stay opt-in and documented).
+
+### Fix: uninstall left a dangling MIME handler, and manifests vanished silently (2026-12-03)
+
+A real-condition `uninstall --all --purge` on the Ideapad exposed two gaps.
+
+1. `~/.config/mimeapps.list` still pointed at `adskidmgr-opener-<old>.desktop`
+after both desktop files were deleted. Cause is ordering: `uninstallMimeDefault`
+keeps the current handler while its desktop file *still exists*, and
+`uninstallRemoveDesktopEntries` deletes the files two calls later. Nothing looked
+again. `xdg-mime` has no unset verb, so the only correct handling is: after the
+desktop entries are gone, re-query the scheme, reassign to a surviving
+`adskidmgr-opener-*.desktop` if one exists and otherwise drop the entry with the
+existing `uninstallClearMimeHandler`. A dangling default is broken regardless of
+`--remove-system-changes`, so this runs unconditionally.
+
+2. `~/.local/share/umu` (703 MB) survived although `--remove-system-changes` was
+given. Not a removal bug: the undo entry `removeUmuRuntime` is only written when
+*this* installer creates the directory, and that directory came from the Proton
+runs whose manifests were archived before the entry existed. Chosen resolution
+(option (a), least magic): keep the code as is and document that a leftover from
+an older installation has to be deleted by hand. No path is removed that we
+cannot prove we created.
+
+While investigating, the manifest copies turned out to be more numerous than
+assumed: `$INSTALL_DIR/.installer/manifest`, `$WORK_DIR/manifests/<id>.manifest`
+and the archive `$XDG_STATE_HOME/autodesk-fusion/uninstalled/<id>.manifest` (the
+archive is written on every uninstall and never pruned). Deleting a copy could
+silently drop the record of work still owed, so: `uninstallApplyUndo` now records
+every action it skips for lack of `--remove-system-changes`/`--remove-packages`,
+the archived manifest stores them as `pending.N=<action>`, and both `uninstall`
+and `clean` warn with that list plus the archive path whenever a manifest is
+deleted. Manifest deletion is the last step of both commands; `clean` orders the
+manifest directory after logs, reports and artifacts, and stays quiet when the
+record survives elsewhere (installation directory or archive).
+
+CLI arguments stayed unchanged on purpose: no separate `clean --manifest` scope,
+no new prompt. The warning carries the information and the archive carries the
+state.

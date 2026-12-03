@@ -766,6 +766,142 @@ if grep -q "adskidmgr-opener-gone.desktop" "$mimeLog" 2>/dev/null; then
 fi
 pass "uninstall restores only existing MIME handlers"
 
+# A handler that was kept while its desktop file existed must not survive as a
+# dangling default once the desktop entries are gone.
+mkdir -p "$tmpDir/mime-backup" "$HOME/.config"
+mv "$HOME"/.local/share/applications/adskidmgr-opener-*.desktop "$tmpDir/mime-backup/" 2>/dev/null || true
+mimeQueryDir="$tmpDir/mimebin2"
+mkdir -p "$mimeQueryDir"
+cat >"$mimeQueryDir/xdg-mime" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${MIME_STUB_LOG:-/dev/null}"
+if [[ "$1" == "query" ]]; then
+    printf '%s\n' "${MIME_CURRENT:-}"
+fi
+exit 0
+STUB
+chmod +x "$mimeQueryDir/xdg-mime"
+mimeRepairLog="$tmpDir/mime-repair.log"
+printf '[Default Applications]\nx-scheme-handler/adskidmgr=adskidmgr-opener-dead.desktop\n' \
+    >"$HOME/.config/mimeapps.list"
+(
+    export PATH="$mimeQueryDir:$PATH" MIME_STUB_LOG="$mimeRepairLog" \
+        MIME_CURRENT=adskidmgr-opener-dead.desktop
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/95_uninstall.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    optRemoveSystemChanges=0 afiCurrentJournal=""
+    uiInit >/dev/null 2>&1
+    uninstallRepairMimeHandlers
+) >/dev/null 2>&1
+if grep -q 'adskidmgr' "$HOME/.config/mimeapps.list"; then
+    fail "a dangling adskidmgr handler must be dropped when no other handler is left"
+fi
+pass "uninstall drops a dangling MIME handler"
+
+mv "$tmpDir/mime-backup"/*.desktop "$HOME/.local/share/applications/" 2>/dev/null || true
+printf '[Default Applications]\nx-scheme-handler/adskidmgr=adskidmgr-opener-dead.desktop\n' \
+    >"$HOME/.config/mimeapps.list"
+: >"$mimeRepairLog"
+(
+    export PATH="$mimeQueryDir:$PATH" MIME_STUB_LOG="$mimeRepairLog" \
+        MIME_CURRENT=adskidmgr-opener-dead.desktop
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/95_uninstall.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    optRemoveSystemChanges=0 afiCurrentJournal=""
+    uiInit >/dev/null 2>&1
+    uninstallRepairMimeHandlers
+) >/dev/null 2>&1
+assertContains "$(cat "$mimeRepairLog")" "default adskidmgr-opener-live.desktop x-scheme-handler/adskidmgr" \
+    "a dangling handler must be reassigned to a surviving installation"
+pass "uninstall reassigns a dangling MIME handler"
+
+# Undo entries that a run leaves alone (flag not given) must be reported and kept
+# in the archived manifest instead of vanishing with the installation.
+pendingDir="$tmpDir/pending"
+mkdir -p "$pendingDir" "$pendingDir/pfx"
+pendingManifest="$pendingDir/manifest"
+cat >"$pendingManifest" <<'MANIFEST'
+id=20261203-999999-1
+installDir=/tmp/gone
+prefix=
+undo.1=removePackages|apt|bzip2-doc libssl-dev
+undo.2=removeUmuRuntime|/home/x/.local/share/umu
+undo.3=removeFile|/usr/local/share/thing
+MANIFEST
+pendingOutput="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/95_uninstall.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    optRemoveSystemChanges=0 optRemovePackages=0 afiCurrentJournal=""
+    afiStateHome="$tmpDir/pending-state"
+    afiInstallManifestFile=""
+    uninstallManifest="$pendingManifest"
+    uninstallId="20261203-999999-1"
+    uninstallTargetDir="$pendingDir"
+    exec 2>&1
+    uninstallListUndo
+    uninstallApplyUndo
+    uninstallArchiveManifest
+    uninstallPendingDetails
+)"
+assertContains "$pendingOutput" "remove packages (apt): bzip2-doc libssl-dev" \
+    "a skipped package removal must be reported as pending"
+assertContains "$pendingOutput" "remove the umu runtime" \
+    "a skipped umu removal must be reported as pending"
+assertContains "$pendingOutput" "20261203-999999-1.manifest" \
+    "the pending list must point at the archived manifest"
+pendingArchive="$tmpDir/pending-state/uninstalled/20261203-999999-1.manifest"
+assertPresent "$pendingArchive" "the manifest must be archived before it is removed"
+assertContains "$(cat "$pendingArchive")" "pending.1=remove packages (apt)" \
+    "the archive must record what was not undone"
+pass "pending undo actions are reported and archived"
+
+cleanManifestDir="$tmpDir/clean-manifests"
+mkdir -p "$cleanManifestDir"
+printf 'id=abc\ninstallDir=/tmp/gone\npending.1=remove packages (apt): foo\n' \
+    >"$cleanManifestDir/abc.manifest"
+cleanWarn="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/98_status.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    afiCurrentJournal=""
+    afiManifestDir="$cleanManifestDir"
+    afiStateHome="$tmpDir/clean-state"
+    exec 2>&1
+    cleanWarnLostManifests
+)"
+assertContains "$cleanWarn" "pending undo action(s)" \
+    "clean must warn before dropping a manifest with pending undos"
+assertContains "$cleanWarn" "remove packages (apt): foo" \
+    "the clean warning must name the pending actions"
+mkdir -p "$tmpDir/clean-state/uninstalled"
+cp "$cleanManifestDir/abc.manifest" "$tmpDir/clean-state/uninstalled/abc.manifest"
+cleanQuiet="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/98_status.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    afiCurrentJournal=""
+    afiManifestDir="$cleanManifestDir"
+    afiStateHome="$tmpDir/clean-state"
+    exec 2>&1
+    cleanWarnLostManifests
+)"
+[[ -z "$cleanQuiet" ]] \
+    || fail "clean must stay quiet when an archived manifest still holds the record"
+pass "clean warns only when a manifest record would be lost"
+
 offscreenPatch="$baseDir/resources/wine-patches/wine-offscreen-swap-sync.patch"
 assertPresent "$offscreenPatch" "the Wine offscreen-swap patch must be bundled"
 assertContains "$(cat "$offscreenPatch")" "x11drv_egl_surface_swap" \

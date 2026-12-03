@@ -577,6 +577,31 @@ system-file reversion and removal of an installer-provisioned pyenv Python or um
 runtime are opt-in. The manifest is archived under
 `$XDG_STATE_HOME/autodesk-fusion/uninstalled/<installId>.manifest`.
 
+The archived copy is never pruned. When a manifest is deleted while actions are
+still unapplied — `--purge`, or `clean --logs`/`--all` — a warning lists them and
+points at the archive, and the archive records them itself as `pending.N=…`
+entries, so the remaining work stays documented:
+
+```
+$ uninstall --all --purge            # no --remove-packages, no --remove-system-changes
+[WARN] 3 recorded action(s) were not undone:
+[WARN]   - remove packages (apt): libssl-dev …
+[WARN]   - remove the umu runtime /home/user/.local/share/umu
+[WARN] They stay recorded in ~/.local/state/autodesk-fusion/uninstalled/….manifest
+```
+
+Two related behaviours worth knowing:
+
+- Removal only knows what a manifest recorded. A directory created by an **older
+  installer version** (for example `~/.local/share/umu` from a Proton run before
+  `umuRuntimePath`/`removeUmuRuntime` existed) has no undo entry, so
+  `--remove-system-changes` leaves it in place — delete it by hand after
+  confirming nothing else uses umu.
+- After the desktop entries are gone, a kept `x-scheme-handler/adskidmgr` handler
+  would point at a deleted file. That case is repaired unconditionally: the
+  scheme is reassigned to a surviving installation's handler, or the entry is
+  dropped when none is left.
+
 `--dry-run` prints the installation, prefix and undo actions without changing
 anything.
 
@@ -661,6 +686,12 @@ and installed Fusion in `$INSTALL_DIR`, the umu Steam Runtime in
 `$XDG_DATA_HOME/umu` and the registry/journal in `$XDG_STATE_HOME/autodesk-fusion`
 are kept. The authoritative manifest is `$INSTALL_DIR/.installer/manifest`, so
 `clean --logs` does not break a later resume.
+
+Manifests are only deleted at the very end of a run, after logs, reports and
+artifacts, and never without checking first: a work copy is dropped silently only
+while the record still exists elsewhere (the installation directory or
+`$XDG_STATE_HOME/autodesk-fusion/uninstalled/`). Otherwise `clean` warns and lists
+whatever the manifest still owes, so `pending.N=` entries are not lost unnoticed.
 
 Prefer the narrowest action when something is wrong:
 
