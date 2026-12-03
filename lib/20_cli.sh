@@ -492,6 +492,7 @@ function cliResolvePaths {
     afiRegistryFile="$afiStateHome/registry"
     afiStateJournalDir="$afiStateHome/journal"
     afiStateLockFile="$afiStateHome/lock"
+    afiStateLockDir="$afiStateHome/lock.d"
 
     afiReportDir="$afiWorkDir/reports"
     afiManifestDir="$afiWorkDir/manifests"

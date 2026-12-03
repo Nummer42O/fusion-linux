@@ -632,6 +632,38 @@ assertContains "$wineUrl" "releases/download/Version_3/fusion-wine-build.tar.gz"
 assertContains "$wineUrl" "9fdce4df30d59bae6ba74568acb9299b0d56ca901a65925c3b5ed6cde26d9394"     "the prebuilt Wine must be checksum pinned"
 pass "prebuilt Wine pin and glibc guard"
 
+lockHome="$tmpDir/lock-home"
+mkdir -p "$lockHome"
+staleLockOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    afiStateHome="$lockHome"
+    afiStateLockDir="$lockHome/lock.d"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    mkdir -p "$afiStateLockDir"
+    echo 999999 >"$afiStateLockDir/pid"
+    uiInit >/dev/null 2>&1
+    stateLock && printf 'acquired'
+)"
+[[ "$staleLockOut" == "acquired" ]] \
+    || fail "stateLock must remove a lock whose owner is gone"
+liveLockOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    afiStateHome="$lockHome"
+    afiStateLockDir="$lockHome/lock.d"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    mkdir -p "$afiStateLockDir"
+    echo $$ >"$afiStateLockDir/pid"
+    uiInit >/dev/null 2>&1
+    stateLock && printf 'acquired'
+)" || true
+[[ "$liveLockOut" != *acquired* ]] \
+    || fail "stateLock must refuse a lock whose owner is alive"
+pass "state lock survives stale holders"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (

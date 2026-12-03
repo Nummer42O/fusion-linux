@@ -41,6 +41,7 @@ afiRegistryFile=""
 afiSteamDir=""
 afiStateJournalDir=""
 afiStateLockFile=""
+afiStateLockDir=""
 afiRunId=""
 afiCurrentJournal=""
 afiStateInitialized=0
