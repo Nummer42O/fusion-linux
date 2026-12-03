@@ -1045,6 +1045,7 @@ function installWriteLauncher {
         printf 'USER=%q\n' "$wineUser"
         printf 'export USER\n\n'
         printf '# afi-launcher-version=%s\n' "$afiLauncherVersion"
+        printf 'WINESERVER=%q\n' "$wineServerBin"
         printf 'LAUNCHER=""\n'
         printf 'launcherIni="$(find "$WINEPREFIX" -name FusionLauncher.exe.ini -printf "%%T+ %%p\\n" 2>/dev/null | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'
         printf 'if [[ -n "$launcherIni" ]] && command -v iconv >/dev/null 2>&1; then\n'
@@ -1077,6 +1078,22 @@ function installWriteLauncher {
         printf '        exit 6\n'
         printf '    fi\n'
         printf 'fi\n\n'
+        printf '    # A killed wineserver can leave winedevice.exe behind and wedge the\n'
+        printf '    # prefix; the lock above guarantees no other instance of this\n'
+        printf '    # installation is running, so anything left belongs to a dead session.\n'
+        printf '    if [[ -n "$WINESERVER" ]]; then\n'
+        printf '        stalePid="$("$WINESERVER" -p 2>/dev/null || true)"\n'
+        printf '        if [[ -n "$stalePid" ]]; then\n'
+        printf '            echo "Ending a previous Wine session (pid $stalePid) before starting." >&2\n'
+        printf '            "$WINESERVER" -k >/dev/null 2>&1 || true\n'
+        printf '            sleep 2\n'
+        printf '        fi\n'
+        printf '    fi\n'
+        printf '    for staleProc in $(pgrep -f "[w]inedevice.exe" 2>/dev/null || true); do\n'
+        printf '        if tr "\\0" "\\n" <"/proc/$staleProc/environ" 2>/dev/null | grep -qxF "WINEPREFIX=$WINEPREFIX"; then\n'
+        printf '            kill "$staleProc" 2>/dev/null || true\n'
+        printf '        fi\n'
+        printf '    done\n\n'
         printf 'startedAt="$(date -Iseconds)"\n'
         printf 'if [[ -n "$PROTON" ]]; then\n'
         printf "    PATH=%q:\$PATH\n" "$afiInstallDir/bin"
@@ -1101,6 +1118,7 @@ function installWriteLauncher {
         printf '        sleep 8\n'
         printf '        : >"$sessionClosedFlag"\n'
         printf '        pkill -f wineserver >/dev/null 2>&1 || true\n'
+        printf '        if [[ -n "$WINESERVER" ]]; then "$WINESERVER" -k >/dev/null 2>&1 || true; fi\n'
         printf '        pkill -f "umu/umu-run" >/dev/null 2>&1 || true\n'
         printf '        pkill -f "srt-bwrap|pv-adverb|pressure-vessel" >/dev/null 2>&1 || true\n'
         printf '    ) &\n'
@@ -1211,7 +1229,7 @@ function installStepDesktop {
     installWriteFile "$desktopFile" 0644 "[Desktop Entry]
 Version=1.0
 Type=Application
-Name=Autodesk Fusion
+Name=Autodesk Fusion (${optRuntime:-wine}, $afiInstallId)
 Comment=Autodesk Fusion on Linux
 Exec=\"$afiInstallDir/bin/autodesk_fusion_launcher.sh\"
 Path=$afiInstallDir/bin

@@ -667,6 +667,9 @@ pass "state lock survives stale holders"
 assertContains "$(cat "$baseDir/lib/90_install.sh")" \
     'Name=Autodesk Fusion Identity Manager (${optRuntime:-wine}, $afiInstallId)' \
     "the adskidmgr handler must carry a distinguishing name per installation"
+assertContains "$(cat "$baseDir/lib/90_install.sh")" \
+    'Name=Autodesk Fusion (${optRuntime:-wine}, $afiInstallId)' \
+    "the Fusion desktop entry must carry a distinguishing name per installation"
 pass "adskidmgr handler naming"
 
 launcherInstall="$tmpDir/launcher-install"
@@ -709,6 +712,10 @@ assertContains "$(cat "$launcherScript")" "FusionLauncher.exe" \
     "the launcher must prefer the configured FusionLauncher.exe"
 assertContains "$(cat "$launcherScript")" "UMU_CONTAINER_NSENTER=1" \
     "the launcher must let the container publish its callback bus"
+assertContains "$(cat "$launcherScript")" "WINESERVER=" \
+    "the launcher must know the wineserver binary"
+assertContains "$(cat "$launcherScript")" "winedevice.exe" \
+    "the launcher must clean up leftover winedevice processes"
 idmScript="$launcherInstall/bin/autodesk_fusion_idm.sh"
 assertPresent "$idmScript" "the callback handler must be written"
 bash -n "$idmScript" || fail "the generated callback handler must be valid bash"

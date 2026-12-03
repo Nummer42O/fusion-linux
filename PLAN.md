@@ -811,3 +811,26 @@ Three small findings from the wine-fix test:
   in the *current* work directory, which need not be the one used at install
   time. It now trusts the artefact path recorded in the manifest and only falls
   back to `$WORK_DIR/fusion-wine-build/bin/wine`, with the path in the message.
+
+### Follow-up: distinct desktop names and a wedged prefix (2026-12-03)
+
+Two observations from launching by hand:
+
+- the *application* entries were also identically named, so two installations
+  were indistinguishable in the menu. They now carry the runner and install id,
+  `Autodesk Fusion (<runtime>, <install id>)`, mirroring the identity handler.
+- one launch stalled at "Initializing" while only one window was visible. The
+  prefix had four orphaned `winedevice.exe` and **no wineserver**: killing
+  `wineserver` leaves those daemons behind, and nothing cleaned them up, so the
+  next start inherited a half-dead session (no AppLog was even created).
+
+The launcher now, right after taking its single-instance lock:
+
+- runs `wineserver -p`; when a server is still alive it logs it and ends that
+  session with `wineserver -k` (safe: the lock proves no instance of *this*
+  installation is running);
+- kills leftover `winedevice.exe` whose `/proc/<pid>/environ` names the same
+  `WINEPREFIX`, so the other installation on the same machine is untouched;
+- and its teardown calls `wineserver -k` as well, not only `pkill wineserver`.
+
+Launcher version 14.
