@@ -919,6 +919,41 @@ function installWaitForLauncher {
     return 1
 }
 
+# The visible "Autodesk Application Installer" pass leaves its Windows-side
+# processes running: stopping the wine wrapper is not enough, and a surviving
+# streamer.exe keeps an "Autodesk Application Installer" window on screen that
+# cannot be closed. Kill those processes, but only the ones that belong to this
+# prefix, so a second installation or a running Fusion is never touched.
+function installStopInstallerLeftovers {
+    local proc name survivor
+    local -a targets=()
+
+    ((optDryRun == 1)) && return 0
+    [[ -n "${winePfx:-}" && -d "$winePfx" ]] || return 0
+
+    for name in "streamer.exe" "FusionClientInstaller.exe" "ADPClientService.exe"; do
+        while IFS= read -r proc; do
+            [[ -n "$proc" ]] || continue
+            [[ "$proc" == "$$" || "$proc" == "$PPID" ]] && continue
+            tr '\0' '\n' <"/proc/$proc/environ" 2>/dev/null \
+                | grep -qxF "WINEPREFIX=$winePfx" || continue
+            targets+=("$proc")
+        done < <(pgrep -f -- "$name" 2>/dev/null || true)
+    done
+
+    ((${#targets[@]} > 0)) || return 0
+
+    logInfo "Stopping ${#targets[@]} leftover installer process(es)."
+    kill "${targets[@]}" 2>/dev/null || true
+    sleep 2
+    for survivor in "${targets[@]}"; do
+        kill -0 "$survivor" 2>/dev/null || continue
+        kill -9 "$survivor" 2>/dev/null || true
+        logDebug "Force-stopped leftover installer process $survivor"
+    done
+    return 0
+}
+
 function installStepClient {
     local logDir="$afiInstallDir/logs"
     local installer
@@ -994,6 +1029,8 @@ function installStepClient {
             sleep 6
         done
     fi
+
+    installStopInstallerLeftovers
 
     if ! installLauncherConfigured; then
         die "The Autodesk installer did not configure the Fusion launcher." "$afiExitError" \
@@ -1524,6 +1561,10 @@ function installRun {
     stepRun "client"
     stepRun "extensions"
     stepRun "desktop"
+
+    # A resumed run can inherit leftovers from an attempt that was interrupted
+    # before the client step could clean up after itself.
+    installStopInstallerLeftovers
 
     installFinalize
 }

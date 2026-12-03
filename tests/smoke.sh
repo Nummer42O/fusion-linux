@@ -1035,6 +1035,40 @@ waitGone="$(
     || fail "installWaitForLauncher must stop when the installer process ends"
 pass "client step stops waiting once the launcher is configured"
 
+# The visible installer pass leaves streamer.exe behind, which keeps an
+# unclosable "Autodesk Application Installer" window on screen. The cleanup must
+# stop it, and must never touch a process of another prefix.
+leftoverPfx="$tmpDir/leftover/pfx"
+otherPfx="$tmpDir/leftover/other"
+mkdir -p "$leftoverPfx" "$otherPfx"
+env WINEPREFIX="$leftoverPfx" bash -c 'exec -a streamer.exe sleep 30' &
+insidePid=$!
+env WINEPREFIX="$otherPfx" bash -c 'exec -a streamer.exe sleep 30' &
+outsidePid=$!
+sleep 1
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    afiCurrentJournal=""
+    winePfx="$leftoverPfx"
+    uiInit >/dev/null 2>&1
+    installStopInstallerLeftovers
+) >/dev/null 2>&1
+sleep 1
+if kill -0 "$insidePid" 2>/dev/null; then
+    kill "$insidePid" 2>/dev/null || true
+    fail "a leftover streamer of this prefix must be stopped"
+fi
+if ! kill -0 "$outsidePid" 2>/dev/null; then
+    fail "a streamer belonging to another prefix must be left alone"
+fi
+kill "$outsidePid" 2>/dev/null || true
+wait "$outsidePid" 2>/dev/null || true
+pass "leftover installer processes are stopped per prefix"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (

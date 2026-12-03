@@ -1190,3 +1190,32 @@ record survives elsewhere (installation directory or archive).
 CLI arguments stayed unchanged on purpose: no separate `clean --manifest` scope,
 no new prompt. The warning carries the information and the archive carries the
 state.
+
+### Fix: the visible client pass left an unclosable installer window (2026-12-03)
+
+After a clean-slate install a window of the “Autodesk Application Installer” stayed
+on screen, 866x539, parented to a gnome-shell proxy window and impossible to
+close. `xwininfo` named the owner: `streamer.exe` (pid 303755, still running with
+`-g -c file:///…` from the visible pass). Killing that process removed the window
+immediately, which confirmed the diagnosis.
+
+Cause: `installStepClient` stops the visible pass via its *wine wrapper*
+(`kill "$passPid"`, `pkill -f "$installer"`). The Windows-side `streamer.exe` is a
+separate process started by the bootstrap and keeps the window, the session and
+`ADPClientService.exe` alive, so the orphan survived every install.
+
+Decision: new `installStopInstallerLeftovers`, called at the end of the client
+step and once more at the very end of `installRun` (covers a resumed run whose
+earlier attempt was interrupted). It stops `streamer.exe`,
+`FusionClientInstaller.exe` and `ADPClientService.exe`, but only processes whose
+`/proc/<pid>/environ` carries `WINEPREFIX=<this prefix>` — a second installation
+or a running Fusion is never touched. A smoke test spawns two fake
+`streamer.exe` processes with different `WINEPREFIX` values and asserts that only
+the matching one dies.
+
+Rejected alternatives: killing every `streamer.exe` (would break a concurrent
+installation), ending the wineserver at the step's end (drops the `explorer.exe`
+and `winedevice.exe` of the same session, but also anything a user has running and
+is unnecessary once the streamer is gone), and letting the launcher's session
+watchdog handle it (it only runs when Fusion is started, i.e. after the user sees
+the orphan).

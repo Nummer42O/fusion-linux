@@ -332,6 +332,16 @@ prefix.
 The generated launcher prefers `FusionLauncher.exe` when its ini is configured
 and falls back to `Fusion360.exe` otherwise.
 
+Stopping that pass by its wine wrapper is not enough: the Windows-side
+`streamer.exe` keeps running and holds an “Autodesk Application Installer”
+window (866×539, parented to a gnome-shell proxy window) that cannot be closed
+and survives the whole installation. The client step therefore ends with
+`installStopInstallerLeftovers`, which stops `streamer.exe`,
+`FusionClientInstaller.exe` and `ADPClientService.exe` **scoped to this prefix**
+(`WINEPREFIX` in `/proc/<pid>/environ`), so a second installation or a running
+Fusion is never touched. `installRun` calls it once more at the very end to also
+cover a resumed run whose earlier attempt was interrupted.
+
 #### Sign-in needs the vendor Identity Manager
 
 A browser sign-in only completes with the **Identity Manager installed as a
