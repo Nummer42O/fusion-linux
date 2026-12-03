@@ -418,6 +418,36 @@ only read when the window is managed). Native borders therefore require the
 `wine-fix` runtime, which uses stock Wine and respects `Decorated=Y` — or simply
 accepting Proton's frames.
 
+#### Selection rectangles, highlights and picking
+
+Fusion's canvas is a child window, so Wine renders it offscreen and copies it into
+the top-level window after each swap. In Wine's EGL path that copy happened right
+after `eglSwapBuffers`, before the X server had applied the new frame, so the
+copy showed the *previous* one. Fusion only redraws on input, which is why
+selection rectangles lingered, sketch-plane picking felt offset and edge
+highlights appeared one frame late (reported upstream as
+[#723](https://codeberg.org/cryinkfly/Autodesk-Fusion-360-on-Linux/issues/723),
+related to #686).
+
+The `wine-fix` runtime therefore carries `wine-offscreen-swap-sync.patch`
+(bundled in `resources/patches/`, applied by `buildWine`): for offscreen surfaces
+it forces swap interval 0, calls `glFinish` before the swap and `XSync` before
+the present. With it, selection rectangles disappear on release and picking
+lines up with the pointer. Proton builds do not carry the patch yet.
+
+One gap remains, and it depends on the canvas driver:
+
+| Canvas | `--gpu` | Selection rectangles / picking | Edge highlight |
+|---|---|---|---|
+| OpenGL (`VirtualDeviceGLCore`) | `intel` | correct | **not drawn** |
+| DXVK (`VirtualDeviceDx11`) | `nvidia`, `amd` | one frame behind again | drawn, one frame late |
+
+DXVK presents through its own Vulkan path, which the patch does not cover, so a
+hybrid laptop that `--gpu auto` sends to DXVK gets the old lag back. If edge
+highlighting matters to you, stay on the DXVK canvas (`--gpu nvidia`/`--gpu amd`);
+if correct picking and selection matter more, use `--gpu intel`. The selection
+display style (`Simple`) and anti-aliasing were both ruled out as causes.
+
 #### QtWebEngine panels need DXVK on Wine
 
 Fusion's **Data Panel** and the **Notification Area** are QtWebEngine views that

@@ -766,6 +766,26 @@ if grep -q "adskidmgr-opener-gone.desktop" "$mimeLog" 2>/dev/null; then
 fi
 pass "uninstall restores only existing MIME handlers"
 
+offscreenPatch="$baseDir/resources/patches/wine-offscreen-swap-sync.patch"
+assertPresent "$offscreenPatch" "the Wine offscreen-swap patch must be bundled"
+assertContains "$(cat "$offscreenPatch")" "x11drv_egl_surface_swap" \
+    "the bundled patch must touch the EGL surface swap"
+assertContains "$(cat "$offscreenPatch")" "p_eglSwapInterval" \
+    "the bundled patch must force the swap interval for offscreen surfaces"
+offscreenResolved="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/60_download.sh"
+    source "$baseDir/lib/70_patch.sh"
+    afiInstallerDir="$baseDir"
+    patchEnsureOffscreenSwapPatch
+    printf '%s' "$afiOffscreenSwapPatchPath"
+)"
+[[ -f "$offscreenResolved" ]] \
+    || fail "patchEnsureOffscreenSwapPatch must resolve the bundled patch"
+assertContains "$(cat "$baseDir/lib/80_build.sh")" "patchEnsureOffscreenSwapPatch" \
+    "the Wine build must apply the offscreen-swap patch"
+pass "bundled Wine offscreen-swap patch"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (

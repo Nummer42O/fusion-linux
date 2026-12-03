@@ -69,10 +69,12 @@ function buildWine {
         logInfo "Using existing Wine source: $afiWineSourceDir"
     fi
 
-    stepBegin 3 "Applying the Fusion Wine patch"
+    stepBegin 3 "Applying the Fusion Wine patches"
     patchEnsureCaptionlessPatch
     patchFile="$afiCaptionlessPatchPath"
     patchApply "$afiWineSourceDir" "$patchFile"
+    patchEnsureOffscreenSwapPatch
+    patchApply "$afiWineSourceDir" "$afiOffscreenSwapPatchPath"
     stepEnd "ok"
 
     stepBegin 3 "Configuring Wine"
