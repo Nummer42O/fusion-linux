@@ -923,3 +923,25 @@ the responsive panels and the familiar canvas. Worth checking next:
 - `dxvk.conf` tuning (e.g. `dxgi.maxFrameLatency`, `d3d11.cachedDynamicResources`),
 - DXVK version differences and `PROTON_ENABLE_NVAPI`-style extras,
 - whether the offset selection is a DPI/`device-scale-factor` problem instead.
+
+### Fix: uninstall restored a MIME handler that no longer existed (2026-12-03)
+
+Found by exercising `uninstall` for real: with two installations present, removing
+the Proton one and then the wine-fix one left
+
+```
+x-scheme-handler/adskidmgr=adskidmgr-opener-20261130-135408-849724.desktop
+```
+
+in `~/.config/mimeapps.list` - the handler of the installation that had already
+been removed. Each installation records `mimeDefault|<scheme>|<previous handler>`
+and restores it, but the recorded previous handler can itself be gone by then
+(here the Proton install had restored the wine handler, and the wine install
+restored the Proton one). `gio` fell back to a valid entry, `xdg-mime` and
+`mimeapps.list` did not.
+
+`uninstallMimeDefault` now restores only a handler whose desktop file still
+exists; otherwise it keeps the current default when that one is valid, otherwise
+it picks any remaining `adskidmgr-opener-*.desktop`, and only clears/warns when
+there is nothing left. Covered by a test that stubs `xdg-mime` and asserts which
+handler is written.

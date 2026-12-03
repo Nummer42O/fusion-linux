@@ -293,20 +293,57 @@ function uninstallClearMimeHandler {
 function uninstallMimeDefault {
     local scheme="$1"
     local oldHandler="$2"
+    local current=""
+    local candidate=""
+    local -a candidates=()
 
-    if ((optRemoveSystemChanges == 1)) || [[ "$scheme" == "x-scheme-handler/adskidmgr" ]]; then
-        if ((optDryRun == 1)); then
-            logInfo "[dry-run] restore MIME handler for $scheme"
-            return 0
-        fi
-
-        if [[ -n "$oldHandler" ]]; then
-            xdg-mime default "$oldHandler" "$scheme" 2>/dev/null || true
-        else
-            uninstallClearMimeHandler "$scheme"
-        fi
-        stateJournal "uninstall" "mime-restored" "$scheme"
+    if ((optRemoveSystemChanges != 1)) && [[ "$scheme" != "x-scheme-handler/adskidmgr" ]]; then
+        return 0
     fi
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] restore MIME handler for $scheme"
+        return 0
+    fi
+
+    # Only restore a handler whose desktop file still exists. Restoring one that
+    # was removed together with an earlier installation would write a dangling
+    # entry into mimeapps.list.
+    if [[ -n "$oldHandler" && -f "$HOME/.local/share/applications/$oldHandler" ]]; then
+        xdg-mime default "$oldHandler" "$scheme" 2>/dev/null || true
+        stateJournal "uninstall" "mime-restored" "$scheme"
+        return 0
+    fi
+
+    current="$(xdg-mime query default "$scheme" 2>/dev/null || true)"
+    if [[ -n "$current" && -f "$HOME/.local/share/applications/$current" ]]; then
+        logInfo "Keeping the current $scheme handler: $current"
+        return 0
+    fi
+
+    # Fall back to another handler that is still installed for this scheme.
+    if [[ "$scheme" == "x-scheme-handler/adskidmgr" ]]; then
+        for candidate in "$HOME"/.local/share/applications/adskidmgr-opener-*.desktop; do
+            [[ -f "$candidate" ]] || continue
+            candidates+=("$candidate")
+        done
+    fi
+
+    if ((${#candidates[@]} > 0)); then
+        candidate="$(basename "${candidates[0]}")"
+        xdg-mime default "$candidate" "$scheme" 2>/dev/null || true
+        logInfo "Using the remaining $scheme handler: $candidate"
+        stateJournal "uninstall" "mime-reassigned" "$scheme"
+        return 0
+    fi
+
+    if [[ -z "$oldHandler" ]]; then
+        uninstallClearMimeHandler "$scheme"
+        stateJournal "uninstall" "mime-restored" "$scheme"
+        return 0
+    fi
+
+    logWarn "The recorded $scheme handler is gone and no other handler is installed."
 }
 
 function uninstallApplyUndo {

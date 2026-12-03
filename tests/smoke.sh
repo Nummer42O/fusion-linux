@@ -732,6 +732,40 @@ gpuIntel="$(
     || fail "GPU detection must fall back to Intel"
 pass "GPU detection prefers a dedicated GPU"
 
+mimeStubDir="$tmpDir/mimebin"
+mkdir -p "$mimeStubDir" "$HOME/.local/share/applications"
+cat >"$mimeStubDir/xdg-mime" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${MIME_STUB_LOG:-/dev/null}"
+exit 0
+STUB
+chmod +x "$mimeStubDir/xdg-mime"
+printf 'x\n' >"$HOME/.local/share/applications/adskidmgr-opener-live.desktop"
+printf 'x\n' >"$HOME/.local/share/applications/adskidmgr-opener-recorded.desktop"
+mimeLog="$tmpDir/mime.log"
+(
+    export PATH="$mimeStubDir:$PATH" MIME_STUB_LOG="$mimeLog"
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/95_uninstall.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    optRemoveSystemChanges=0 afiCurrentJournal=""
+    uiInit >/dev/null 2>&1
+    uninstallMimeDefault "x-scheme-handler/adskidmgr" "adskidmgr-opener-gone.desktop"
+    uninstallMimeDefault "x-scheme-handler/adskidmgr" "adskidmgr-opener-recorded.desktop"
+    uninstallMimeDefault "x-scheme-handler/adskidmgr" ""
+) >/dev/null 2>&1
+mimeCalls="$(cat "$mimeLog" 2>/dev/null || true)"
+assertContains "$mimeCalls" "default adskidmgr-opener-live.desktop x-scheme-handler/adskidmgr" \
+    "uninstall must fall back to an installed handler when the recorded one is gone"
+assertContains "$mimeCalls" "default adskidmgr-opener-recorded.desktop x-scheme-handler/adskidmgr" \
+    "uninstall must restore a recorded handler that still exists"
+if grep -q "adskidmgr-opener-gone.desktop" "$mimeLog" 2>/dev/null; then
+    fail "uninstall must not restore a handler whose desktop file no longer exists"
+fi
+pass "uninstall restores only existing MIME handlers"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (
