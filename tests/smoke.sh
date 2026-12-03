@@ -766,7 +766,7 @@ if grep -q "adskidmgr-opener-gone.desktop" "$mimeLog" 2>/dev/null; then
 fi
 pass "uninstall restores only existing MIME handlers"
 
-offscreenPatch="$baseDir/resources/patches/wine-offscreen-swap-sync.patch"
+offscreenPatch="$baseDir/resources/wine-patches/wine-offscreen-swap-sync.patch"
 assertPresent "$offscreenPatch" "the Wine offscreen-swap patch must be bundled"
 assertContains "$(cat "$offscreenPatch")" "x11drv_egl_surface_swap" \
     "the bundled patch must touch the EGL surface swap"

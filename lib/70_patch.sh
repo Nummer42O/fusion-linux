@@ -50,7 +50,7 @@ function patchEnsureCaptionlessPatch {
 }
 
 function patchEnsureOffscreenSwapPatch {
-    local source="$afiInstallerDir/resources/patches/$afiOffscreenSwapPatchName"
+    local source="$afiInstallerDir/resources/wine-patches/$afiOffscreenSwapPatchName"
 
     [[ -f "$source" ]] \
         || die "The bundled Wine patch is missing: $source" "$afiExitError"
