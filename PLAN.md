@@ -945,3 +945,41 @@ exists; otherwise it keeps the current default when that one is valid, otherwise
 it picks any remaining `adskidmgr-opener-*.desktop`, and only clears/warns when
 there is nothing left. Covered by a test that stubs `xdg-mime` and asserts which
 handler is written.
+
+### Fix: the canvas was one frame behind (2026-12-03)
+
+Reported symptoms on the `wine-fix` installation: selection rectangles did not
+disappear when the mouse was released, picking a sketch plane was offset from the
+pointer, and edges were highlighted late (DXVK canvas) or not at all (OpenGL
+canvas).
+
+A/B by swizzling only `NMachineSpecificOptions.xml` proved the DXVK canvas was
+not the cause; the GPU preference added earlier was exonerated. Upstream issue
+cryinkfly/Autodesk-Fusion-360-on-Linux#723 names the mechanism: the canvas is a
+child window, Wine renders it offscreen and copies it into the parent after each
+`SwapBuffers`; in the EGL path the copy ran before the X server had applied the
+frame, so it copied the previous one, and Fusion only redraws on input.
+
+Adopted their `01-offscreen-swap-sync.patch` (adapted to Wine 11.1, credited in
+`lib/70_patch.sh`): for offscreen surfaces force swap interval 0, `glFinish`
+before the swap and `XSync` before the present. It is bundled at
+`resources/patches/wine-offscreen-swap-sync.patch` and applied by `buildWine`
+next to the existing captionless-popups patch. Result: rectangles and picking
+fixed on the OpenGL canvas; the edge highlight stays missing there.
+
+Their second patch (layered input shape, for black/stale browser panels under
+XWayland) was **not** adopted: we run Xorg, so it cannot be tested here.
+
+Known gap after the fix:
+
+| Canvas | rectangles / picking | edge highlight |
+|---|---|---|
+| OpenGL (`--gpu intel`) | correct | not drawn |
+| DXVK (`--gpu nvidia/amd`) | one frame behind | drawn, late |
+
+Traced with `WINEDEBUG` to find the highlight pass, unsuccessfully: Wine 11.1 has
+no `+gl` channel, `+opengl`/`+wgl` emit nothing here while `+loaddll` works, so
+the GL call level is not observable without `+relay`. The selection display style
+(`Simple`) and anti-aliasing were ruled out.
+
+Proton builds keep their own Wine and do not carry this patch yet.

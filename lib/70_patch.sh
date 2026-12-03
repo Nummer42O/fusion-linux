@@ -8,6 +8,12 @@ readonly afiCaptionlessPatchName="wine-captionless-popups.patch"
 readonly afiCaptionlessPatchUrl="$afiRepoUrl/files/setup/data/wine-captionless-popups.patch"
 afiCaptionlessPatchPath=""
 
+# Fixes the one-frame-late copy of offscreen (child-window) surfaces, which made
+# Fusion draw highlights and selection state a frame behind. Reported upstream as
+# cryinkfly/Autodesk-Fusion-360-on-Linux#723 ("hover highlight lagging one frame").
+readonly afiOffscreenSwapPatchName="wine-offscreen-swap-sync.patch"
+afiOffscreenSwapPatchPath=""
+
 function patchApply {
     local sourceDir="$1"
     local patchFile="$2"
@@ -43,6 +49,14 @@ function patchEnsureCaptionlessPatch {
     afiCaptionlessPatchPath="$afiDownloadDir/$afiCaptionlessPatchName"
 }
 
+function patchEnsureOffscreenSwapPatch {
+    local source="$afiInstallerDir/resources/wine-patches/$afiOffscreenSwapPatchName"
+
+    [[ -f "$source" ]] \
+        || die "The bundled Wine patch is missing: $source" "$afiExitError"
+    afiOffscreenSwapPatchPath="$source"
+}
+
 function patchRun {
     local sourceDir="${1-}"
     local patchFile
@@ -53,4 +67,7 @@ function patchRun {
     patchEnsureCaptionlessPatch
     patchFile="$afiCaptionlessPatchPath"
     patchApply "$sourceDir" "$patchFile"
+
+    patchEnsureOffscreenSwapPatch
+    patchApply "$sourceDir" "$afiOffscreenSwapPatchPath"
 }

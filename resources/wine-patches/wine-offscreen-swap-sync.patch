@@ -1,0 +1,28 @@
+diff --git a/dlls/winex11.drv/opengl.c b/dlls/winex11.drv/opengl.c
+index 01eb3b9..330b913 100644
+--- a/dlls/winex11.drv/opengl.c
++++ b/dlls/winex11.drv/opengl.c
+@@ -1508,13 +1508,21 @@ static void x11drv_egl_surface_flush( struct opengl_drawable *base, UINT flags )
+ static BOOL x11drv_egl_surface_swap( struct opengl_drawable *base )
+ {
+     struct gl_drawable *gl = impl_from_opengl_drawable( base );
++    BOOL offscreen = InterlockedCompareExchange( &base->client->offscreen, 0, 0 );
+ 
+     TRACE( "%s\n", debugstr_opengl_drawable( base ) );
+ 
++    if (offscreen)
++    {
++        /* The window contents are copied right after the swap, so the frame has to
++         * be complete and applied at once instead of on the next vblank. */
++        funcs->p_eglSwapInterval( egl->display, 0 );
++        funcs->p_glFinish();
++    }
++
+     funcs->p_eglSwapBuffers( egl->display, gl->base.surface );
+ 
+-    if (InterlockedCompareExchange( &base->client->offscreen, 0, 0 ))
+-        XFlush( gdi_display );
++    if (offscreen) XSync( gdi_display, False );
+ 
+     client_surface_present( base->client );
+     return TRUE;
