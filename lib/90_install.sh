@@ -597,8 +597,6 @@ function installStepWinetricks {
     fi
 
     if [[ "$gpuDriver" == "DXVK" ]]; then
-        logInfo "Installing DXVK..."
-        installWinetricksRun "$logDir/winetricks_dxvk.log" dxvk
         if ((protonUmu == 1)); then
             installRunLogged "$logDir/dxvk_registry.log" \
                 "$umuRunPath" reg import \
@@ -800,6 +798,39 @@ function installStepIdm {
     stateRecordArtifact "$(dirname "$idmConfig")"
     summaryAddNote "Vendor Identity Manager installed (sign-in can complete)"
     logSuccess "Vendor Identity Manager installed"
+}
+
+# Fusion's QtWebEngine panels (Data Panel, Notification Area) render through
+# ANGLE/D3D11. Proton ships DXVK; stock Wine falls back to its builtin D3D11,
+# which ends up in the GL/EGL path and paints nothing. So DXVK is required on the
+# Wine runtimes regardless of the driver chosen for the canvas.
+function installDxvkMarkerPath {
+    printf '%s' "$winePfx/.afi-dxvk-installed"
+}
+
+function installDxvkCheck {
+    ((protonUmu == 1)) && return 0
+    [[ -f "$(installDxvkMarkerPath)" ]]
+}
+
+function installStepDxvk {
+    local logDir="$afiInstallDir/logs"
+
+    if ((protonUmu == 1)); then
+        return 0
+    fi
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would install DXVK for the QtWebEngine panels"
+        return 0
+    fi
+
+    logInfo "Installing DXVK (needed by the QtWebEngine panels on Wine)..."
+    installWinetricksRun "$logDir/winetricks_dxvk.log" dxvk
+
+    : >"$(installDxvkMarkerPath)"
+    summaryAddNote "DXVK installed for the QtWebEngine panels"
+    logSuccess "DXVK installed"
 }
 
 function installStepClient {
@@ -1353,6 +1384,7 @@ function installRun {
     stepRegister "umu" "umuProtonCheck" "umuProtonPrepare" ""
     stepRegister "prefix" "" "installStepPrefix" ""
     stepRegister "winetricks" "" "installStepWinetricks" ""
+    stepRegister "dxvk" "installDxvkCheck" "installStepDxvk" ""
     stepRegister "overrides" "installOverridesCheck" "installStepOverrides" ""
     stepRegister "idm" "installIdmCheck" "installStepIdm" ""
     stepRegister "client" "installClientCheck" "installStepClient" ""
@@ -1370,6 +1402,7 @@ function installRun {
     stepRun "umu"
     stepRun "prefix"
     stepRun "winetricks"
+    stepRun "dxvk"
     stepRun "overrides"
     stepRun "idm"
     stepRun "client"

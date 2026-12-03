@@ -862,3 +862,24 @@ login defect; the two runtimes now cover both cases — Proton for full UI,
 `wine-fix` for native window frames. Documented in the README together with the
 operational rule that only one installation may run at a time (Fusion asks to
 suspend the other session, since the two share host-level state).
+
+### Correction: the blank panels are a missing DXVK, not a Wine limitation (2026-12-03)
+
+Supersedes “the Data Panel and Notification Area stay blank on stock Wine”.
+Stopping there was wrong; the missing piece was D3D11.
+
+- QtWebEngine renders through ANGLE -> D3D11. The `wine-fix` prefix had Wine's
+  builtin `d3d11.dll`/`dxgi.dll`, the Proton prefix had DXVK - which is exactly
+  why Proton painted the panels and Wine did not.
+- `installer --runtime wine-fix` only installed DXVK when `--gpu` selected `DXVK`
+  for the *canvas*. On this machine GPU detection picked OpenGL (Intel iGPU), so
+  DXVK was never installed. After `winetricks dxvk` the panels render.
+
+The earlier observations still hold and are why environment tricks cannot help:
+Fusion replaces `QTWEBENGINE_CHROMIUM_FLAGS` with its own list, and
+`LIBGL_ALWAYS_SOFTWARE=1` makes Fusion page-fault.
+
+Decision: new `dxvk` step (after `winetricks`, before `overrides`) that installs
+DXVK on `wine` and `wine-fix`, marked by `<prefix>/.afi-dxvk-installed` so a
+resume skips it and an existing installation picks it up on the next `install`.
+Proton needs nothing. The `--gpu` path keeps using its own `DXVK.reg` import.

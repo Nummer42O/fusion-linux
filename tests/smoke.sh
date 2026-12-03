@@ -672,6 +672,38 @@ assertContains "$(cat "$baseDir/lib/90_install.sh")" \
     "the Fusion desktop entry must carry a distinguishing name per installation"
 pass "adskidmgr handler naming"
 
+dxvkPrefix="$tmpDir/dxvk-prefix"
+mkdir -p "$dxvkPrefix"
+dxvkWineOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$dxvkPrefix"
+    protonUmu=0
+    installDxvkCheck && printf 'installed' || true
+)"
+[[ -z "$dxvkWineOut" ]] \
+    || fail "installDxvkCheck must report a prefix without DXVK"
+touch "$dxvkPrefix/.afi-dxvk-installed"
+dxvkWineOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$dxvkPrefix"
+    protonUmu=0
+    installDxvkCheck && printf 'installed' || true
+)"
+[[ "$dxvkWineOut" == "installed" ]] \
+    || fail "installDxvkCheck must accept an installed DXVK"
+dxvkProtonOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/90_install.sh"
+    winePfx="$tmpDir/nonexistent-prefix"
+    protonUmu=1
+    installDxvkCheck && printf 'installed' || true
+)"
+[[ "$dxvkProtonOut" == "installed" ]] \
+    || fail "installDxvkCheck must skip DXVK on Proton, which ships it"
+pass "DXVK step for the QtWebEngine panels"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (
