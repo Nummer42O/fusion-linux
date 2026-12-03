@@ -42,6 +42,7 @@ function patchApply {
             die "Patch failed to apply: $patchFile" "$afiExitError"
         fi
         stateRecordSystem "patch" "applied $(basename -- "$patchFile") in $sourceDir"
+        logInfo "Applied $(basename -- "$patchFile")"
         return 0
     fi
 
