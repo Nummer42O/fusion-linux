@@ -451,11 +451,18 @@ highlights appeared one frame late (reported upstream as
 [#723](https://codeberg.org/cryinkfly/Autodesk-Fusion-360-on-Linux/issues/723),
 related to #686).
 
-The `wine-fix` runtime therefore carries `wine-offscreen-swap-sync.patch`
-(bundled in `resources/patches/`, applied by `buildWine`): for offscreen surfaces
-it forces swap interval 0, calls `glFinish` before the swap and `XSync` before
-the present. With it, selection rectangles disappear on release and picking
-lines up with the pointer. Proton builds do not carry the patch yet.
+The `wine-fix` runtime therefore carries three bundled patches
+(`resources/wine-patches/`, applied by `buildWine`):
+
+| Patch | Effect |
+|---|---|
+| `wine-offscreen-swap-sync.patch` | completes an offscreen EGL swap before Wine copies it to the parent window — rectangles and picking are correct on the OpenGL canvas |
+| `win32u-vulkan-wait-for-present.patch` | the same for the Vulkan/DXVK present path, which is what the canvas uses with `--gpu nvidia`/`--gpu amd` |
+| `winex11-owned-toolwindow-not-fullscreen.patch` | an owned tool window that covers the monitor (Fusion dims its main window while a modal dialog is open) is no longer treated as fullscreen and raised above the dialog, which used to leave a black, unclosable rectangle |
+
+The first is adapted from cryinkfly/Autodesk-Fusion-360-on-Linux#723, the second
+and third come from the Lolig4 fork whose runner this installer also uses. Proton
+builds do not carry these patches yet.
 
 One gap remains, and it depends on the canvas driver:
 

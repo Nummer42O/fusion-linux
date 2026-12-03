@@ -8,11 +8,20 @@ readonly afiCaptionlessPatchName="wine-captionless-popups.patch"
 readonly afiCaptionlessPatchUrl="$afiRepoUrl/files/setup/data/wine-captionless-popups.patch"
 afiCaptionlessPatchPath=""
 
-# Fixes the one-frame-late copy of offscreen (child-window) surfaces, which made
-# Fusion draw highlights and selection state a frame behind. Reported upstream as
-# cryinkfly/Autodesk-Fusion-360-on-Linux#723 ("hover highlight lagging one frame").
-readonly afiOffscreenSwapPatchName="wine-offscreen-swap-sync.patch"
-afiOffscreenSwapPatchPath=""
+# Patches bundled with the installer and applied to the Wine source. The headers in
+# resources/wine-patches/ carry the rationale of each one:
+# - wine-offscreen-swap-sync: complete an offscreen EGL swap before Wine copies it
+#   to the parent window (cryinkfly/Autodesk-Fusion-360-on-Linux#723).
+# - winex11-owned-toolwindow-not-fullscreen: the dimming overlay of a modal dialog
+#   is no longer treated as fullscreen and raised above the dialog (#20 in the
+#   Lolig4 fork).
+# - win32u-vulkan-wait-for-present: same one-frame problem for the Vulkan/DXVK
+#   present path, which is what Fusion's canvas uses with --gpu nvidia/amd.
+readonly afiBundledPatchNames=(
+    "wine-offscreen-swap-sync.patch"
+    "winex11-owned-toolwindow-not-fullscreen.patch"
+    "win32u-vulkan-wait-for-present.patch"
+)
 
 function patchApply {
     local sourceDir="$1"
@@ -49,12 +58,19 @@ function patchEnsureCaptionlessPatch {
     afiCaptionlessPatchPath="$afiDownloadDir/$afiCaptionlessPatchName"
 }
 
-function patchEnsureOffscreenSwapPatch {
-    local source="$afiInstallerDir/resources/wine-patches/$afiOffscreenSwapPatchName"
+# Applies every bundled patch in order. Re-running is safe: patchApply reports
+# patches that are already present instead of failing.
+function patchApplyBundled {
+    local sourceDir="$1"
+    local name
+    local file
 
-    [[ -f "$source" ]] \
-        || die "The bundled Wine patch is missing: $source" "$afiExitError"
-    afiOffscreenSwapPatchPath="$source"
+    for name in "${afiBundledPatchNames[@]}"; do
+        file="$afiInstallerDir/resources/wine-patches/$name"
+        [[ -f "$file" ]] \
+            || die "The bundled Wine patch is missing: $file" "$afiExitError"
+        patchApply "$sourceDir" "$file"
+    done
 }
 
 function patchRun {
@@ -68,6 +84,5 @@ function patchRun {
     patchFile="$afiCaptionlessPatchPath"
     patchApply "$sourceDir" "$patchFile"
 
-    patchEnsureOffscreenSwapPatch
-    patchApply "$sourceDir" "$afiOffscreenSwapPatchPath"
+    patchApplyBundled "$sourceDir"
 }

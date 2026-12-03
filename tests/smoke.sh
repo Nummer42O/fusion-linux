@@ -772,18 +772,16 @@ assertContains "$(cat "$offscreenPatch")" "x11drv_egl_surface_swap" \
     "the bundled patch must touch the EGL surface swap"
 assertContains "$(cat "$offscreenPatch")" "p_eglSwapInterval" \
     "the bundled patch must force the swap interval for offscreen surfaces"
-offscreenResolved="$(
-    source "$baseDir/lib/00_meta.sh"
-    source "$baseDir/lib/60_download.sh"
-    source "$baseDir/lib/70_patch.sh"
-    afiInstallerDir="$baseDir"
-    patchEnsureOffscreenSwapPatch
-    printf '%s' "$afiOffscreenSwapPatchPath"
-)"
-[[ -f "$offscreenResolved" ]] \
-    || fail "patchEnsureOffscreenSwapPatch must resolve the bundled patch"
-assertContains "$(cat "$baseDir/lib/80_build.sh")" "patchEnsureOffscreenSwapPatch" \
-    "the Wine build must apply the offscreen-swap patch"
+for bundled in "wine-offscreen-swap-sync.patch" "winex11-owned-toolwindow-not-fullscreen.patch" \
+    "win32u-vulkan-wait-for-present.patch"; do
+    assertPresent "$baseDir/resources/wine-patches/$bundled" \
+        "the bundled Wine patch $bundled must be shipped"
+done
+assertContains "$(cat "$baseDir/lib/80_build.sh")" "patchApplyBundled" \
+    "the Wine build must apply the bundled patches"
+assertContains "$(cat "$baseDir/resources/wine-patches/win32u-vulkan-wait-for-present.patch")" \
+    "client_surface_present" \
+    "the Vulkan present patch must target the offscreen blit"
 pass "bundled Wine offscreen-swap patch"
 
 aptStubLog="$tmpDir/apt-stub.log"

@@ -73,8 +73,7 @@ function buildWine {
     patchEnsureCaptionlessPatch
     patchFile="$afiCaptionlessPatchPath"
     patchApply "$afiWineSourceDir" "$patchFile"
-    patchEnsureOffscreenSwapPatch
-    patchApply "$afiWineSourceDir" "$afiOffscreenSwapPatchPath"
+    patchApplyBundled "$afiWineSourceDir"
     stepEnd "ok"
 
     stepBegin 3 "Configuring Wine"

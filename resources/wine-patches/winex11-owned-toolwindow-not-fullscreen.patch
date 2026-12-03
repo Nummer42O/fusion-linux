@@ -1,0 +1,27 @@
+Don't treat an owned tool window that covers the monitor as fullscreen.
+
+win32u flags every window whose visible rect covers its monitor with
+WINE_SWP_FULLSCREEN. winex11 then forces its activation, even when it was shown
+with SWP_NOACTIVATE, and requests _NET_WM_STATE_FULLSCREEN.
+
+Autodesk Fusion dims its main window with a layered tool window over the main
+window's client area while a modal dialog is open. Under a tiling compositor
+(sway, niri, Hyprland) the main window fills the output, so the overlay covers
+the whole monitor and becomes "fullscreen": it gets activated and is put in the
+fullscreen layer above the dialog, which then can't be seen or used.
+
+An owned tool window is an overlay or a palette of its owner, never the
+fullscreen window of an application, so it is no longer treated as fullscreen.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -3346,4 +3346,9 @@
+     struct window_rects old_rects;
+     BOOL is_managed, was_fullscreen, activate = !(swp_flags & SWP_NOACTIVATE), fullscreen = !!(swp_flags & WINE_SWP_FULLSCREEN);
++    /* An owned tool window that covers the monitor is an overlay or a palette of a maximized
++     * owner, never the fullscreen window of an application. Treating it as one forces its
++     * activation and _NET_WM_STATE_FULLSCREEN, which puts it above everything else. */
++    if (fullscreen && (ex_style & WS_EX_TOOLWINDOW) && NtUserGetWindowRelative( hwnd, GW_OWNER ))
++        fullscreen = FALSE;
+ 
+     if ((is_managed = is_window_managed( hwnd, swp_flags, fullscreen ))) make_owner_managed( hwnd );

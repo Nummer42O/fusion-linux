@@ -1049,3 +1049,27 @@ configured - or the process exits - the pass is stopped (`kill`, then `-9`, plus
 `pkill -f` on the installer path) and the existing verification follows. A
 diagnostic warning is logged when the launcher does not appear in time. The
 helper is covered by three tests (configured, still running, process gone).
+
+### Follow-up: adopt the fork's window/present patches (2026-12-03)
+
+Two observations from the Wayland (XWayland) test led to the Lolig4 fork's patch
+set (`files/setup/data/fusion-patches/`):
+
+- a black, immovable, unclosable rectangle during the browser sign-in, of the
+  same size as Fusion's later "already open" dialog. That is #20 of their
+  tracker: Fusion dims its main window with a layered owned tool window while a
+  modal dialog is open; win32u flags any window covering its monitor as
+  fullscreen, winex11 activates it and sets `_NET_WM_STATE_FULLSCREEN`, so the
+  dimmer ends up above the dialog. Their
+  `winex11-owned-toolwindow-not-fullscreen.patch` stops that.
+- the edge highlight, which only worked on the DXVK canvas and lagged there.
+  Their `win32u-vulkan-wait-for-present.patch` is the Vulkan counterpart of the
+  EGL fix we adopted: `client_surface_present()` runs right after
+  `vkQueuePresentKHR()`, which only queues the present, so the blit copies the
+  previous frame.
+
+Both patches are now bundled in `resources/wine-patches/` and applied by
+`patchApplyBundled` (`buildWine`), next to the offscreen-swap patch. Rationale and
+attribution live in the patch headers and in the README table. Rebuild pending to
+verify: black overlay gone, rectangles/picking correct on both canvases, and the
+edge highlight present on the DXVK canvas.
