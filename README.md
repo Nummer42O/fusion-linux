@@ -414,6 +414,39 @@ only read when the window is managed). Native borders therefore require the
 `wine-fix` runtime, which uses stock Wine and respects `Decorated=Y` — or simply
 accepting Proton's frames.
 
+#### QtWebEngine panels under stock Wine (known limitation)
+
+With `--runtime wine-fix` the **Data Panel** and the **Notification Area** open as
+empty boxes in Fusion's background colour, while the rest of the UI works and the
+sign-in completes. Under `--runtime proton` both panels render (they need a few
+seconds the first time).
+
+What the logs show on `wine-fix`:
+
+- the panels are QtWebEngine views backed by **FremontJs**, a Node.js server
+  (`NODEJS/node.exe … lib.fremont.nodejs.js -s ws -p <port>`). Node itself runs
+  fine there (`node.exe --version` → `v22.22.0`) and the server accepts its
+  WebSocket connection, so the data layer is healthy;
+- a `QtWebEngineProcess.exe` renderer spins at ~190 % CPU while painting nothing,
+  and Fusion's stderr reports `libEGL warning: egl: failed to create dri2 screen`;
+- `QTWEBENGINE_CHROMIUM_FLAGS` cannot help: Fusion replaces the flag list with its
+  own (`--no-sandbox` is present, `--disable-gpu` never arrives);
+- forcing host software GL (`LIBGL_ALWAYS_SOFTWARE=1`) is **not** a workaround:
+  the renderer stops spinning, but Fusion itself then page-faults, because it
+  explicitly asks for a hardware device
+  (`libEGL warning: Not allowed to force software rendering when API explicitly selects a hardware device`).
+
+So this is a QtWebEngine-under-Wine rendering problem, not a data or login
+problem. Proton renders the panels, stock Wine does not — which is the trade-off
+against Proton's Wine-drawn window frames.
+
+#### Only one installation at a time
+
+Running two installations simultaneously (for example the `proton` and the
+`wine-fix` one) is not supported: Fusion notices the other session and asks to
+suspend it, because both share host-level state. Close one before starting the
+other. The launcher's own guard only covers *its* installation.
+
 ### `uninstall`
 
 ```bash

@@ -834,3 +834,31 @@ The launcher now, right after taking its single-instance lock:
 - and its teardown calls `wineserver -k` as well, not only `pkill wineserver`.
 
 Launcher version 14.
+
+### Follow-up: the Data Panel and Notification Area stay blank on stock Wine (2026-12-03)
+
+Reported after the wine-fix sign-in: both panels open as empty boxes in Fusion's
+background colour. Investigation:
+
+- the panels are QtWebEngine views whose data layer is **FremontJs**, a Node.js
+  server started as `NODEJS/node.exe … lib.fremont.nodejs.js -s ws -p <port>`;
+- that server is healthy: `node.exe --version` returns `v22.22.0`, the process
+  listens and holds its WebSocket connection (observed as an ESTAB socket), and
+  the component registry request now succeeds
+  (`GET 200 …/fcdr/v1/components?clientId=Fremont`);
+- the renderer spins at ~190 % CPU and Fusion's stderr shows
+  `libEGL warning: egl: failed to create dri2 screen`;
+- `QTWEBENGINE_CHROMIUM_FLAGS` is a dead end: the renderer's argv is Fusion's own
+  (`--no-sandbox`, `--webengine-schemes`, `--enable-features=…`), so
+  `--disable-gpu` never arrives;
+- `LIBGL_ALWAYS_SOFTWARE=1` cuts the spin from 186 % to 38 % but makes Fusion
+  page-fault, because it explicitly requests a hardware device.
+
+Control experiment: the **Proton** installation renders both panels (after a
+short delay) and its log has no FremontJs health-check failure.
+
+Decision: stop here. This is QtWebEngine-under-Wine rendering, not a data or
+login defect; the two runtimes now cover both cases — Proton for full UI,
+`wine-fix` for native window frames. Documented in the README together with the
+operational rule that only one installation may run at a time (Fusion asks to
+suspend the other session, since the two share host-level state).
