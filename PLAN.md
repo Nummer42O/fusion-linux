@@ -900,3 +900,26 @@ Consequence: a *fresh* installation on a hybrid laptop now selects DXVK for the
 canvas (`--gpu intel|nvidia|amd` overrides it). Existing installations are not
 affected: the options file is only copied from the client step, which a resume
 skips.
+
+### Known issue: the DXVK canvas feels worse than OpenGL (2026-12-03)
+
+A fresh `wine-fix` installation on the Ideapad, where the new `--gpu auto`
+preferred the RTX 3050 Ti and therefore wrote `VirtualDeviceDx11`, renders the
+panels better but the **work area** worse than the OpenGL/iGPU installation:
+
+- selection rectangles do not disappear when the left mouse button is released,
+- selecting edges with a tool active is very laggy,
+- selecting a sketch plane is offset from the pointer position.
+
+The Data Panel and Notification Area render and feel more responsive than before
+(DXVK is installed by the `dxvk` step either way).
+
+To revisit after the merge, before the Ubuntu 24.04 test. Note that the two
+concerns are now independent: `--gpu intel` keeps the OpenGL canvas while the
+`dxvk` step still installs DXVK for the panels, so a hybrid laptop can have both
+the responsive panels and the familiar canvas. Worth checking next:
+
+- `--gpu intel` on this hardware (expects panels to render, canvas as before),
+- `dxvk.conf` tuning (e.g. `dxgi.maxFrameLatency`, `d3d11.cachedDynamicResources`),
+- DXVK version differences and `PROTON_ENABLE_NVAPI`-style extras,
+- whether the offset selection is a DPI/`device-scale-factor` problem instead.
