@@ -419,6 +419,22 @@ function installRunLogged {
     fi
 }
 
+# winetricks is copied next to the installation so it keeps running if the work
+# directory is cleaned. Both the winetricks step and the dxvk step need it.
+function installWinetrickStage {
+    ((protonUmu == 1)) && return 0
+    [[ -x "$winetricksBin" ]] && return 0
+    winetricksBin="$afiInstallDir/bin/winetricks"
+    installCopyFile "$afiDownloadDir/winetricks" "$winetricksBin" 0755
+}
+
+# The winetricks helpers expect the prefix environment to be exported.
+function installWineToolEnv {
+    export WINEPREFIX="$winePfx"
+    export WINE="$wineBin"
+    export WINESERVER="$wineServerBin"
+}
+
 function installWinetricksRun {
     local log="$1"
     shift
@@ -554,16 +570,11 @@ function installStepWinetricks {
 
     downloadVerify
 
-    if ((protonUmu == 0)); then
-        winetricksBin="$afiInstallDir/bin/winetricks"
-        installCopyFile "$afiDownloadDir/winetricks" "$winetricksBin" 0755
-    fi
+    installWinetrickStage
 
     wineDownloadsDir="$winePfx/drive_c/users/$wineUser/Downloads"
 
-    export WINEPREFIX="$winePfx"
-    export WINE="$wineBin"
-    export WINESERVER="$wineServerBin"
+    installWineToolEnv
 
     logInfo "Applying the winetricks sandbox..."
     installWinetricksRun "$logDir/winetricks_sandbox.log" sandbox
@@ -824,6 +835,10 @@ function installStepDxvk {
         logInfo "[dry-run] would install DXVK for the QtWebEngine panels"
         return 0
     fi
+
+    downloadVerify
+    installWinetrickStage
+    installWineToolEnv
 
     logInfo "Installing DXVK (needed by the QtWebEngine panels on Wine)..."
     installWinetricksRun "$logDir/winetricks_dxvk.log" dxvk
