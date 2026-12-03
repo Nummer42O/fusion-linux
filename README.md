@@ -30,6 +30,17 @@ The installer is x86_64-only.
 - for `--runtime proton`: the i386 architecture and 32-bit Mesa GL packages,
   installed automatically by the umu package group
 
+#### Wayland sessions
+
+Fusion runs on a Wayland desktop through **XWayland**. The patched Wine runtime
+is built with the X11 driver only (`winex11.drv`); Wine's experimental Wayland
+driver is not built and Fusion is not supported on it. On a Wayland session
+XWayland provides `DISPLAY` (typically `:1` under mutter), so the installer and
+the launcher need no extra configuration — but XWayland has to be running:
+`echo "$DISPLAY"` must print something like `:1`, otherwise the prefix and
+Identity Manager steps have no display and fail. The offscreen-swap fix in the
+patched runtime applies to this path as well, since XWayland is still X11.
+
 ### Running
 
 ```bash

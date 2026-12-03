@@ -983,3 +983,12 @@ the GL call level is not observable without `+relay`. The selection display styl
 (`Simple`) and anti-aliasing were ruled out.
 
 Proton builds keep their own Wine and do not carry this patch yet.
+
+### Note: Wayland runs through XWayland (2026-12-03)
+
+All testing so far was on an X11 session. The patched runtime is built with
+`winex11.drv` only - Wine's experimental Wayland driver is not built - so a
+Wayland desktop is reached through XWayland (mutter provides `:1` here). That
+means the offscreen-swap patch keeps applying, and the layered-input-shape patch
+we left out (XWayland layering) becomes relevant again: if the Browser/Comments
+panels show black or stale areas on Wayland, that is the patch to try.
