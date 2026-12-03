@@ -1091,3 +1091,30 @@ Bundled now (four patches total) and rebuilt in 17 s thanks to ccache.
 Their other two patches (`winex11-owned-tool-windows`,
 `server-expose-keep-owned-above-owner`) address palette stacking and were left
 out until we see that problem.
+
+### Correction: the dimmer and dialog were override-redirect (2026-12-03)
+
+Neither the owned-toolwindow nor the raise-managed patch changed anything, so the
+X windows were inspected with a modal dialog open:
+
+```
+0x2400026  1920x1126  override-redirect=yes  "Fusion360"                    (dimmer)
+0x2400025   845x546   override-redirect=yes  "What do you want to create?"  (dialog)
+0x240000b  1920x1096  override-redirect=no   "Untitled - Autodesk Fusion"   (main)
+```
+
+Both patches only act on *managed* windows, so they could not help. The reason
+the windows are unmanaged is our own `wine-captionless-popups.patch`: the fork's
+`winex11-owned-tool-windows.patch` header says it replaces it, because that patch
+made captionless `WS_EX_APPWINDOW` popups and popups that own popups unmanaged,
+which breaks `make_owner_managed()`.
+
+Decision: adopt the fork's complete stacking series -
+`winex11-owned-tool-windows` (owned tool windows become managed and get the
+utility type) and `server-expose-keep-owned-above-owner` (exposes no longer lift
+an owner above its owned windows, disabled owners are not lifted) - and stop
+applying `wine-captionless-popups.patch`. `patchRemoveObsoleteCaptionless`
+reverses it in an existing tree before the bundled set is applied.
+
+The bundled set is now: vulkan present, offscreen swap, owned tool windows,
+owned-toolwindow-not-fullscreen, raise-managed-windows, server expose.

@@ -1,0 +1,68 @@
+Keep owned windows above their owner when an expose raises the owner.
+
+When winex11 gets an Expose event it asks the server to make the exposed
+rectangle visible (update_window_zorder). The server then moves the window
+directly above the first window that obscures that rectangle. This bypasses
+SetWindowPos and swp_owner_popups(), so it happily moves an owner above its
+own owned windows, which can never happen on Windows. swp_owner_popups() only
+lifts owned windows that are still above their owner, so once they are below,
+they stay there.
+
+Autodesk Fusion loses its tool palettes this way: the main window gets an
+Expose for an area that one of its palettes covers in Win32, is moved above
+the palette, and the palette stays hidden behind it. In a Wine virtual desktop,
+where the X stacking follows the Win32 z-order, the Browser palette was below
+the main window right after startup.
+
+Owned windows (directly or through the owner chain) no longer count as
+obscuring their owner. When the owner still has to move above another window,
+the owned windows it passes are moved along with it, in their current order.
+
+A disabled window is not lifted at all. It is the owner of a modal dialog,
+which on Windows can't come to the front either. Under xwayland-satellite
+(niri) the X stacking doesn't follow what the compositor shows, so the main
+window got exposes for the area of its dialog and was lifted above it.
+
+--- a/server/window.c
++++ b/server/window.c
+@@ -190,2 +190,13 @@
+ 
++/* check if a window is owned by another one, directly or through its owner chain */
++static int is_window_owned_by( struct window *win, struct window *owner )
++{
++    while (win->owner)
++    {
++        if (win->owner == owner->handle) return 1;
++        if (!(win = get_user_object( win->owner, NTUSER_OBJ_WINDOW ))) break;
++    }
++    return 0;
++}
++
+ /* get next window in Z-order list */
+@@ -3090,2 +3101,6 @@
+         if (ptr == win) break;
++        /* a disabled window, e.g. the owner of a modal dialog, cannot come to the front on
++         * Windows; window managers that don't stack X windows the way they show them
++         * (xwayland-satellite) would otherwise lift it above its own dialog */
++        if (win->style & WS_DISABLED) break;
+         if (!(ptr->style & WS_VISIBLE)) continue;
+@@ -3093,2 +3108,4 @@
+         if (ptr->is_layered && (ptr->layered_flags & LWA_COLORKEY)) continue;
++        /* owned windows always stay above their owner, they don't obscure it */
++        if (is_window_owned_by( ptr, win )) continue;
+         tmp = rect;
+@@ -3105,2 +3122,14 @@
+         {
++            struct list *entry, *next;
++
++            /* bring along the owned windows that win moves above, in their current order */
++            for (entry = &ptr->entry; entry != &win->entry; entry = next)
++            {
++                struct window *owned = LIST_ENTRY( entry, struct window, entry );
++
++                next = entry->next;
++                if (!is_window_owned_by( owned, win )) continue;
++                list_remove( &owned->entry );
++                list_add_before( &ptr->entry, &owned->entry );
++            }
+             list_remove( &win->entry );

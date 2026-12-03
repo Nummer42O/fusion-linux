@@ -8,7 +8,10 @@ readonly afiCaptionlessPatchName="wine-captionless-popups.patch"
 readonly afiCaptionlessPatchUrl="$afiRepoUrl/files/setup/data/wine-captionless-popups.patch"
 afiCaptionlessPatchPath=""
 
-# Patches bundled with the installer and applied to the Wine source. The headers in
+# Patches bundled with the installer and applied to the Wine source. The first two
+# fix the one-frame-late copy of offscreen surfaces (GL and Vulkan), the rest are the
+# stacking series from the Lolig4 fork: owned tool windows become managed windows so
+# the window manager can keep palettes and modal dialogs in order. The headers in
 # resources/wine-patches/ carry the rationale of each one:
 # - wine-offscreen-swap-sync: complete an offscreen EGL swap before Wine copies it
 #   to the parent window (cryinkfly/Autodesk-Fusion-360-on-Linux#723).
@@ -21,10 +24,12 @@ afiCaptionlessPatchPath=""
 #   dimming overlay with SWP_NOACTIVATE, a pure z-order change that never reached
 #   X, so the overlay stayed on top and the dialog was invisible (black box).
 readonly afiBundledPatchNames=(
-    "wine-offscreen-swap-sync.patch"
-    "winex11-owned-toolwindow-not-fullscreen.patch"
     "win32u-vulkan-wait-for-present.patch"
+    "wine-offscreen-swap-sync.patch"
+    "winex11-owned-tool-windows.patch"
+    "winex11-owned-toolwindow-not-fullscreen.patch"
     "winex11-raise-managed-windows.patch"
+    "server-expose-keep-owned-above-owner.patch"
 )
 
 function patchApply {
@@ -65,6 +70,28 @@ function patchEnsureCaptionlessPatch {
 
 # Applies every bundled patch in order. Re-running is safe: patchApply reports
 # patches that are already present instead of failing.
+# wine-captionless-popups.patch made captionless popups and popups that own popups
+# unmanaged, which kept Fusion's dimming overlay and dialogs override-redirect where
+# no window manager could order them. winex11-owned-tool-windows.patch replaces it,
+# so a tree that still carries the old patch gets it reversed first.
+function patchRemoveObsoleteCaptionless {
+    local sourceDir="$1"
+    local file
+
+    ((optDryRun == 1)) && return 0
+
+    patchEnsureCaptionlessPatch >/dev/null 2>&1 || return 0
+    file="$afiCaptionlessPatchPath"
+    [[ -f "$file" ]] || return 0
+
+    if ( cd "$sourceDir" && patch -R -p1 --dry-run <"$file" >/dev/null 2>&1 ); then
+        logInfo "Reversing the obsolete $(basename -- "$file") (replaced by winex11-owned-tool-windows)"
+        ( cd "$sourceDir" && patch -R -p1 <"$file" ) \
+            || die "Could not reverse the obsolete captionless patch." "$afiExitError"
+        stateRecordSystem "patch" "reversed $(basename -- "$file") in $sourceDir"
+    fi
+}
+
 function patchApplyBundled {
     local sourceDir="$1"
     local name
@@ -85,9 +112,6 @@ function patchRun {
     [[ -n "$sourceDir" ]] \
         || die "patchRun requires a source directory." "$afiExitError"
 
-    patchEnsureCaptionlessPatch
-    patchFile="$afiCaptionlessPatchPath"
-    patchApply "$sourceDir" "$patchFile"
-
+    patchRemoveObsoleteCaptionless "$sourceDir"
     patchApplyBundled "$sourceDir"
 }

@@ -460,9 +460,14 @@ The `wine-fix` runtime therefore carries three bundled patches
 | `win32u-vulkan-wait-for-present.patch` | the same for the Vulkan/DXVK present path, which is what the canvas uses with `--gpu nvidia`/`--gpu amd` |
 | `winex11-owned-toolwindow-not-fullscreen.patch` | an owned tool window that covers the monitor (Fusion dims its main window while a modal dialog is open) is no longer treated as fullscreen and raised above the dialog, which used to leave a black, unclosable rectangle |
 | `winex11-raise-managed-windows.patch` | Fusion raises its modal dialog above the dimming overlay with `SWP_NOACTIVATE`; that pure z-order change never reached X, so the overlay stayed on top and the dialog was invisible (the black box on “New Design”) |
+| `winex11-owned-tool-windows.patch` | owned tool windows become **managed** windows (and get the utility type), so the window manager can keep palettes and dialogs in order. This replaces `wine-captionless-popups.patch`, which made them override-redirect |
+| `server-expose-keep-owned-above-owner.patch` | an expose no longer lifts an owner above its own owned windows, and a disabled owner (the main window while a modal dialog is open) is not lifted at all |
 
 The first is adapted from cryinkfly/Autodesk-Fusion-360-on-Linux#723, the others
-come from the Lolig4 fork whose runner this installer also uses. Proton builds do
+come from the Lolig4 fork whose runner this installer also uses. That fork rear
+the older `wine-captionless-popups.patch` by `winex11-owned-tool-windows.patch`,
+so a source tree that still carries the old patch gets it reversed before the
+bundled set is applied (see `patchRemoveObsoleteCaptionless`). Proton builds do
 not carry these patches yet.
 
 One gap remains, and it depends on the canvas driver:

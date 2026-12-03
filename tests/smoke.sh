@@ -773,12 +773,18 @@ assertContains "$(cat "$offscreenPatch")" "x11drv_egl_surface_swap" \
 assertContains "$(cat "$offscreenPatch")" "p_eglSwapInterval" \
     "the bundled patch must force the swap interval for offscreen surfaces"
 for bundled in "wine-offscreen-swap-sync.patch" "winex11-owned-toolwindow-not-fullscreen.patch" \
-    "win32u-vulkan-wait-for-present.patch" "winex11-raise-managed-windows.patch"; do
+    "win32u-vulkan-wait-for-present.patch" "winex11-raise-managed-windows.patch" \
+    "winex11-owned-tool-windows.patch" "server-expose-keep-owned-above-owner.patch"; do
     assertPresent "$baseDir/resources/wine-patches/$bundled" \
         "the bundled Wine patch $bundled must be shipped"
 done
 assertContains "$(cat "$baseDir/lib/80_build.sh")" "patchApplyBundled" \
     "the Wine build must apply the bundled patches"
+assertContains "$(cat "$baseDir/lib/80_build.sh")" "patchRemoveObsoleteCaptionless" \
+    "the Wine build must retire the captionless-popups patch it replaced"
+assertContains "$(cat "$baseDir/resources/wine-patches/winex11-owned-tool-windows.patch")" \
+    "WS_EX_TOOLWINDOW" \
+    "owned tool windows must become managed windows"
 assertContains "$(cat "$baseDir/resources/wine-patches/win32u-vulkan-wait-for-present.patch")" \
     "client_surface_present" \
     "the Vulkan present patch must target the offscreen blit"

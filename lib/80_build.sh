@@ -33,7 +33,6 @@ function buildCleanWine {
 
 function buildWine {
     local wineVersion
-    local patchFile
 
     wineVersion="$(buildWineVersion)"
 
@@ -70,9 +69,7 @@ function buildWine {
     fi
 
     stepBegin 3 "Applying the Fusion Wine patches"
-    patchEnsureCaptionlessPatch
-    patchFile="$afiCaptionlessPatchPath"
-    patchApply "$afiWineSourceDir" "$patchFile"
+    patchRemoveObsoleteCaptionless "$afiWineSourceDir"
     patchApplyBundled "$afiWineSourceDir"
     stepEnd "ok"
 
