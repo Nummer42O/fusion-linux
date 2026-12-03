@@ -1162,6 +1162,17 @@ function installWriteLauncher {
     [[ -e "$launcher" ]] && action="modified"
     [[ -e "$idmLauncher" ]] && idmAction="modified"
 
+    if ((optNoDimmer == 1)); then
+        if patchWineHasDimmerSupport "$wineBin"; then
+            summaryAddNote "Modal dimmer overlay hidden (--no-dimmer)"
+            stateRecordSystem "dimmer" "hidden (--no-dimmer)"
+        else
+            logWarn "This runtime carries no dimmer patch; --no-dimmer will have no effect."
+            summaryAddWarning "--no-dimmer was requested but the runtime cannot hide the dimmer."
+            stateRecordSystem "dimmer" "requested, not supported by the runtime"
+        fi
+    fi
+
     ensureDir "$afiInstallDir/bin"
     installWriteDiagnostics
     {
@@ -1176,6 +1187,11 @@ function installWriteLauncher {
         printf 'USER=%q\n' "$wineUser"
         printf 'export USER\n\n'
         printf '# afi-launcher-version=%s\n' "$afiLauncherVersion"
+        if ((optNoDimmer == 1)); then
+            printf '# afi-no-dimmer\n'
+            printf 'AFI_NO_DIMMER=1\n'
+            printf 'export AFI_NO_DIMMER\n'
+        fi
         printf 'WINESERVER=%q\n' "$wineServerBin"
         printf 'LAUNCHER=""\n'
         printf 'launcherIni="$(find "$WINEPREFIX" -name FusionLauncher.exe.ini -printf "%%T+ %%p\\n" 2>/dev/null | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'

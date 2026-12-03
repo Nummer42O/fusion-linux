@@ -34,6 +34,7 @@ optSteamDir=""
 optInstallToSteam=0
 optPrefixMode="reuse"
 optWithSpacenavd=0
+optNoDimmer=0
 
 optAll=0
 optPurge=0
@@ -95,6 +96,9 @@ install options:
   --reuse-prefix       Reuse an existing Wine prefix (default)
   --reinstall-prefix   Recreate the Wine prefix
   --with-spacenavd     Install and enable spacenavd
+  --no-dimmer          Hide the black overlay Fusion draws behind its modal
+                       dialogs. Needs the patched Wine runtime
+                       (--runtime wine-fix); see README for the risks
   --set-default        Make this installation the desktop/MIME default
 
 uninstall options:
@@ -294,6 +298,10 @@ function cliParse {
                 ;;
             --with-spacenavd)
                 optWithSpacenavd=1
+                shift
+                ;;
+            --no-dimmer)
+                optNoDimmer=1
                 shift
                 ;;
             --all)

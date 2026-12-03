@@ -774,10 +774,15 @@ assertContains "$(cat "$offscreenPatch")" "p_eglSwapInterval" \
     "the bundled patch must force the swap interval for offscreen surfaces"
 for bundled in "wine-offscreen-swap-sync.patch" "winex11-owned-toolwindow-not-fullscreen.patch" \
     "win32u-vulkan-wait-for-present.patch" "winex11-raise-managed-windows.patch" \
-    "winex11-owned-tool-windows.patch" "server-expose-keep-owned-above-owner.patch"; do
+    "winex11-owned-tool-windows.patch" "server-expose-keep-owned-above-owner.patch" \
+    "winex11-hide-dimmer-overlay.patch"; do
     assertPresent "$baseDir/resources/wine-patches/$bundled" \
         "the bundled Wine patch $bundled must be shipped"
 done
+assertContains "$(cat "$baseDir/lib/70_patch.sh")" "winex11-hide-dimmer-overlay.patch" \
+    "the dimmer patch must be part of the bundled patch list"
+assertContains "$(cat "$baseDir/lib/20_cli.sh")" "--no-dimmer" \
+    "install --no-dimmer must stay documented in the help"
 assertContains "$(cat "$baseDir/lib/80_build.sh")" "patchApplyBundled" \
     "the Wine build must apply the bundled patches"
 assertContains "$(cat "$baseDir/lib/80_build.sh")" "patchRemoveObsoleteCaptionless" \
@@ -938,6 +943,9 @@ assertContains "$(cat "$launcherScript")" "WINESERVER=" \
     "the launcher must know the wineserver binary"
 assertContains "$(cat "$launcherScript")" "winedevice.exe" \
     "the launcher must clean up leftover winedevice processes"
+if grep -qF "AFI_NO_DIMMER" "$launcherScript"; then
+    fail "the launcher must not export AFI_NO_DIMMER unless --no-dimmer was requested"
+fi
 idmScript="$launcherInstall/bin/autodesk_fusion_idm.sh"
 assertPresent "$idmScript" "the callback handler must be written"
 bash -n "$idmScript" || fail "the generated callback handler must be valid bash"
@@ -949,6 +957,63 @@ assertContains "$(cat "$idmScript")" 'busName' \
     "the callback handler must look up the container bus name"
 assertContains "$(cat "$idmScript")" 'archDir' \
     "the callback handler must pick the launch client matching the host architecture"
+
+dimmerInstall="$tmpDir/dimmer-install"
+mkdir -p "$dimmerInstall/bin" "$dimmerInstall/logs"
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/20_cli.sh"
+    source "$baseDir/lib/30_state.sh"
+    afiRepoUrl="https://example.invalid"
+    source "$baseDir/lib/70_patch.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallDir="$dimmerInstall"
+    afiInstallManifestFile=""
+    afiCurrentJournal=""
+    optDryRun=0
+    optNoDimmer=1
+    winePfx="$tmpDir/dimmer-prefix"
+    wineBin="$tmpDir/dimmer-wine/bin/wine"
+    wineServerBin="wineserver"
+    wineUser="steamuser"
+    protonDirectory=""
+    protonPrefixDirectory="$tmpDir/dimmer-prefix"
+    protonUmu=0
+    protonCommandPath=""
+    steamClientPath=""
+    uiInit
+    installWriteLauncher
+)
+dimmerScript="$dimmerInstall/bin/autodesk_fusion_launcher.sh"
+assertPresent "$dimmerScript" "--no-dimmer must still produce a launcher"
+bash -n "$dimmerScript" || fail "the --no-dimmer launcher must be valid bash"
+assertContains "$(cat "$dimmerScript")" "AFI_NO_DIMMER=1" \
+    "--no-dimmer must make the launcher export AFI_NO_DIMMER"
+assertContains "$(cat "$dimmerScript")" "export AFI_NO_DIMMER" \
+    "--no-dimmer must export AFI_NO_DIMMER, not only set it"
+
+dimmerWineRoot="$tmpDir/dimmer-wine"
+mkdir -p "$dimmerWineRoot/bin" "$dimmerWineRoot/lib/wine/x86_64-unix"
+touch "$dimmerWineRoot/bin/wine"
+if (
+    source "$baseDir/lib/00_meta.sh"
+    afiRepoUrl="https://example.invalid"
+    source "$baseDir/lib/70_patch.sh"
+    patchWineHasDimmerSupport "$dimmerWineRoot/bin/wine"
+); then
+    fail "a Wine build without the patch must not report dimmer support"
+fi
+printf 'afi_is_dimmer\n' >"$dimmerWineRoot/lib/wine/x86_64-unix/winex11.so"
+if command -v strings >/dev/null 2>&1; then
+    (
+        source "$baseDir/lib/00_meta.sh"
+        afiRepoUrl="https://example.invalid"
+        source "$baseDir/lib/70_patch.sh"
+        patchWineHasDimmerSupport "$dimmerWineRoot/bin/wine"
+    ) || fail "a Wine build carrying the patch must report dimmer support"
+fi
+pass "--no-dimmer launcher flag and runtime support check"
 
 
 desktopCheckOutput="$(

@@ -354,6 +354,22 @@ function doctorRun {
                 logSuccess "No legacy bcp47langs override"
             fi
 
+            dimmerLauncher="$afiInstallDir/bin/autodesk_fusion_launcher.sh"
+            dimmerEnabled=0
+            if grep -q '^AFI_NO_DIMMER=1' "$dimmerLauncher" 2>/dev/null; then
+                dimmerEnabled=1
+            fi
+            if ((dimmerEnabled == 1)); then
+                if patchWineHasDimmerSupport "${recordedWine:-$afiWineBuildDir/bin/wine}"; then
+                    logSuccess "Modal dimmer overlay hidden (AFI_NO_DIMMER)"
+                else
+                    logWarn "AFI_NO_DIMMER is set but this runtime has no dimmer patch; the overlay stays."
+                    issues=$((issues + 1))
+                fi
+            else
+                logInfo "Modal dimmer overlay kept (install --no-dimmer hides it)"
+            fi
+
             fusionIdmConfig="$(find "$manifestPrefix/drive_c/Program Files/Autodesk/AdskIdentityManager" \
                 -name 'AdskIdentityManager.config' -print -quit 2>/dev/null || true)"
             if [[ -n "$fusionIdmConfig" ]]; then

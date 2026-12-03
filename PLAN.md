@@ -1118,3 +1118,37 @@ reverses it in an existing tree before the bundled set is applied.
 
 The bundled set is now: vulkan present, offscreen swap, owned tool windows,
 owned-toolwindow-not-fullscreen, raise-managed-windows, server expose.
+
+### Fix: the modal dimmer is now optional-hidden, not merely reordered (2026-12-03)
+
+After the stacking series the dialog reached the front, but the black rectangle
+behind it stayed. Measuring it on the Ideapad (X11 window sweep while the dialog
+was open) identified the overlay precisely:
+
+```
+0x0240006c 1920x1126+0+34  name='Fusion360'  op=0x0  shape=full  transient=0x0240000b (main)
+```
+
+So it *is* an owned, layered top-level window of the full work area, and the
+`_NET_WM_WINDOW_OPACITY` value Wine writes is `0` - yet it still renders black,
+because the property is set before mutter manages the window and mutter only
+reacts to later changes. Two earlier attempts failed for their own reasons:
+`XUnmapWindow` ran before Wine mapped the window, and an empty bounding shape was
+undone by a later region sync. A third apparent failure was our build: `make
+dlls/winex11.drv` is a directory target that does nothing, so three "rebuilds"
+never recompiled `window.c` (`window.o` stayed at 17:13). With
+`make dlls/winex11.drv/all` the fix finally ran and the rectangle disappeared.
+
+Decision: bundle `winex11-hide-dimmer-overlay.patch`, opt-in via
+`install --no-dimmer`. It recognises the overlay by `AFI_NO_DIMMER` +
+`LWA_ALPHA` + alpha 76 and gives it an empty `ShapeBounding` region, re-applied
+from `sync_window_region` and `sync_empty_window_shape` so Fusion's own region
+updates cannot restore it. The window stays mapped and layered, so its Win32
+state and Fusion's modal bookkeeping are untouched; the launcher exports
+`AFI_NO_DIMMER=1`, `doctor` verifies the runtime carries the patch, and a
+runtime without it warns instead of failing.
+
+Rejected alternatives: dropping the overlay's visibility via
+`_NET_WM_WINDOW_OPACITY` (ignored at map time), unmapping it (too early),
+patching Fusion's D3D/Vulkan clear (out of reach), and enabling the patch by
+default (it keys off a measured alpha, so it should stay opt-in and documented).

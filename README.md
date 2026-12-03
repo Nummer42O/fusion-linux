@@ -113,6 +113,7 @@ non-interactive switch; there is no separate `--non-interactive` flag.
 | `--reuse-prefix` | Reuse an existing prefix (default) |
 | `--reinstall-prefix` | Recreate the prefix from scratch |
 | `--with-spacenavd` | Install and enable optional 3Dconnexion SpaceMouse support |
+| `--no-dimmer` | Hide the black overlay Fusion draws behind its modal dialogs (needs `--runtime wine-fix`) |
 | `--set-default` | Make this installation the default `adskidmgr` MIME handler |
 
 Runtime behaviour:
@@ -451,7 +452,7 @@ highlights appeared one frame late (reported upstream as
 [#723](https://codeberg.org/cryinkfly/Autodesk-Fusion-360-on-Linux/issues/723),
 related to #686).
 
-The `wine-fix` runtime therefore carries three bundled patches
+The `wine-fix` runtime therefore carries the following bundled patches
 (`resources/wine-patches/`, applied by `buildWine`):
 
 | Patch | Effect |
@@ -462,6 +463,7 @@ The `wine-fix` runtime therefore carries three bundled patches
 | `winex11-raise-managed-windows.patch` | Fusion raises its modal dialog above the dimming overlay with `SWP_NOACTIVATE`; that pure z-order change never reached X, so the overlay stayed on top and the dialog was invisible (the black box on “New Design”) |
 | `winex11-owned-tool-windows.patch` | owned tool windows become **managed** windows (and get the utility type), so the window manager can keep palettes and dialogs in order. This replaces `wine-captionless-popups.patch`, which made them override-redirect |
 | `server-expose-keep-owned-above-owner.patch` | an expose no longer lifts an owner above its own owned windows, and a disabled owner (the main window while a modal dialog is open) is not lifted at all |
+| `winex11-hide-dimmer-overlay.patch` | optional (`install --no-dimmer`): the translucent black overlay Fusion puts behind a modal dialog is given an empty bounding shape, so the dialog sits on the normal window instead of a black rectangle. See below for the risks |
 
 The first is adapted from cryinkfly/Autodesk-Fusion-360-on-Linux#723, the others
 come from the Lolig4 fork whose runner this installer also uses. That fork rear
@@ -482,6 +484,46 @@ hybrid laptop that `--gpu auto` sends to DXVK gets the old lag back. If edge
 highlighting matters to you, stay on the DXVK canvas (`--gpu nvidia`/`--gpu amd`);
 if correct picking and selection matter more, use `--gpu intel`. The selection
 display style (`Simple`) and anti-aliasing were both ruled out as causes.
+
+#### Hiding the modal dimmer (`--no-dimmer`)
+
+Behind “New Design” and “Open File” Fusion lays a full-size, translucent black
+owned window (layered, `LWA_ALPHA`, alpha 76) that dims the main window. Under
+Wine on a compositing desktop it stays opaque, so the dialog sits on a black
+rectangle. Observed behaviour worth knowing before trying to fix it:
+
+- the overlay is a separate top-level window, 1920×1126 in the test setup,
+  `WM_TRANSIENT_FOR` the main window, with `_NET_WM_WINDOW_OPACITY` set to `0x0`
+  — yet still black, because the value is written **before** mutter manages the
+  window and mutter only reacts to later changes;
+- unmapping the window at that point is a no-op (Wine maps it afterwards);
+- Fusion re-applies a window region to the overlay while resizing, which puts a
+  full shape back.
+
+`winex11-hide-dimmer-overlay.patch` therefore recognises the overlay
+(`AFI_NO_DIMMER` set, `LWA_ALPHA`, alpha 76) and gives it an **empty
+`ShapeBounding` region**, re-applying it from `sync_window_region` and
+`sync_empty_window_shape` so a later region update cannot undo it. The window
+stays mapped and layered, so its Win32 state — and with it Fusion's modal
+bookkeeping — is untouched.
+
+Enable it with:
+
+```bash
+./autodesk_fusion_installer_x86-64.sh install --runtime wine-fix --no-dimmer
+```
+
+The launcher then exports `AFI_NO_DIMMER=1`, and `doctor` reports whether the
+runtime actually carries the patch. Risks, in order of importance:
+
+- **it keys off the measured alpha 76**, so a future Fusion build that dims with
+  a different value simply keeps the overlay (no breakage, no effect);
+- any *other* owned layered window that Wine is asked to paint with exactly that
+  alpha would be hidden as well;
+- the dimming effect itself is gone, which is the point, but the dialog then has
+  no visual separation from the window behind it;
+- Proton builds do not carry the bundled patches, so `--no-dimmer` only works
+  with `--runtime wine-fix`.
 
 #### QtWebEngine panels need DXVK on Wine
 

@@ -23,6 +23,11 @@ afiCaptionlessPatchPath=""
 # - winex11-raise-managed-windows: Fusion raises its modal dialog above the
 #   dimming overlay with SWP_NOACTIVATE, a pure z-order change that never reached
 #   X, so the overlay stayed on top and the dialog was invisible (black box).
+# - winex11-hide-dimmer-overlay: behind a modal dialog Fusion lays a translucent
+#   black overlay. With AFI_NO_DIMMER set (install --no-dimmer) that overlay gets
+#   an empty bounding shape, because the opacity Fusion writes is applied before
+#   the compositor manages the window and is therefore ignored. Applied last: it
+#   patches the same file as the three winex11 patches above.
 readonly afiBundledPatchNames=(
     "win32u-vulkan-wait-for-present.patch"
     "wine-offscreen-swap-sync.patch"
@@ -30,6 +35,7 @@ readonly afiBundledPatchNames=(
     "winex11-owned-toolwindow-not-fullscreen.patch"
     "winex11-raise-managed-windows.patch"
     "server-expose-keep-owned-above-owner.patch"
+    "winex11-hide-dimmer-overlay.patch"
 )
 
 function patchApply {
@@ -103,6 +109,21 @@ function patchApplyBundled {
             || die "The bundled Wine patch is missing: $file" "$afiExitError"
         patchApply "$sourceDir" "$file"
     done
+}
+
+# Reports whether the Wine runtime next to <wineBin> carries the optional dimmer
+# patch. doctor uses this to tell "the build supports --no-dimmer" from "the
+# launcher asks for something this runtime cannot do".
+function patchWineHasDimmerSupport {
+    local wineBin="${1-}"
+    local driverShared
+
+    [[ -n "$wineBin" ]] || return 1
+    driverShared="$(dirname -- "$wineBin")/../lib/wine/x86_64-unix/winex11.so"
+    [[ -f "$driverShared" ]] || return 1
+    command -v strings >/dev/null 2>&1 || return 1
+
+    strings -a "$driverShared" 2>/dev/null | grep -q 'afi_is_dimmer'
 }
 
 function patchRun {

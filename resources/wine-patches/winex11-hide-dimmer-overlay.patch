@@ -1,0 +1,148 @@
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -574,6 +574,50 @@
+ #endif
+ }
+ 
++/*
++ * Autodesk Fusion dims its main window with a translucent, black owned tool window
++ * (layered, alpha 76) while a modal dialog is open. With AFI_NO_DIMMER set, that overlap
++ * is hidden: the window stays mapped and layered, so its Win32 state and the modal input
++ * blocking stay untouched, but nothing of it is drawn.
++ */
++static BOOL afi_is_dimmer( BYTE alpha, DWORD flags )
++{
++    return getenv( "AFI_NO_DIMMER" ) && (flags & LWA_ALPHA) && alpha == 76;
++}
++
++static BYTE afi_no_dimmer_alpha( BYTE alpha, DWORD flags )
++{
++    return afi_is_dimmer( alpha, flags ) ? 0 : alpha;
++}
++
++/* Fusion re-applies a window region to its overlay while it resizes, which used to put the
++ * full shape back, so ask the window itself instead of trusting the earlier decision. */
++static BOOL afi_is_dimmer_hwnd( HWND hwnd )
++{
++    COLORREF key;
++    BYTE alpha;
++    DWORD flags;
++
++    if (!getenv( "AFI_NO_DIMMER" )) return FALSE;
++    if (!NtUserGetLayeredWindowAttributes( hwnd, &key, &alpha, &flags )) return FALSE;
++    return afi_is_dimmer( alpha, flags );
++}
++
++/* An empty bounding shape hides a window without unmapping it, and it survives the mapping:
++ * an opacity written before the compositor manages the window is ignored, a shape is not. */
++static void afi_hide_dimmer( Display *display, Window win )
++{
++#ifdef HAVE_LIBXSHAPE
++    static XRectangle empty_rect;
++
++    XShapeCombineRectangles( display, win, ShapeBounding, 0, 0, &empty_rect, 1, ShapeSet, YXBanded );
++#else
++    (void)display;
++    (void)win;
++#endif
++}
++
++
+ /***********************************************************************
+  *              sync_window_style
+  *
+@@ -597,6 +641,11 @@
+ static void sync_empty_window_shape( struct x11drv_win_data *data, struct window_surface *surface )
+ {
+ #ifdef HAVE_LIBXSHAPE
++    if (afi_is_dimmer_hwnd( data->hwnd ))
++    {
++        afi_hide_dimmer( data->display, data->whole_window );
++        return;
++    }
+     if (IsRectEmpty( &data->rects.window ))  /* set an empty shape */
+     {
+         static XRectangle empty_rect;
+@@ -623,6 +672,11 @@
+     HRGN hrgn = win_region;
+ 
+     if (!data->whole_window) return;
++    if (afi_is_dimmer_hwnd( data->hwnd ))
++    {
++        afi_hide_dimmer( data->display, data->whole_window );
++        return;
++    }
+     if (client_side_graphics) return; /* use surface shape instead */
+     data->shaped = FALSE;
+ 
+@@ -2456,6 +2510,7 @@
+     COLORREF key;
+     BYTE alpha;
+     DWORD layered_flags;
++    BOOL dimmer;
+     HRGN win_rgn;
+     POINT pos;
+ 
+@@ -2504,8 +2559,18 @@
+     else if (win_rgn) sync_window_region( data, win_rgn );
+ 
+     /* set the window opacity */
+-    if (!NtUserGetLayeredWindowAttributes( data->hwnd, &key, &alpha, &layered_flags )) layered_flags = 0;
++    if (!NtUserGetLayeredWindowAttributes( data->hwnd, &key, &alpha, &layered_flags ))
++    {
++        layered_flags = 0;
++        dimmer = FALSE;
++    }
++    else
++    {
++        dimmer = afi_is_dimmer( alpha, layered_flags );
++        alpha = afi_no_dimmer_alpha( alpha, layered_flags );
++    }
+     sync_window_opacity( data->display, data->whole_window, alpha, layered_flags );
++    if (dimmer) afi_hide_dimmer( data->display, data->whole_window );
+     sync_window_input_shape( data );
+ 
+     XFlush( data->display );  /* make sure the window exists before we start painting to it */
+@@ -3492,6 +3557,9 @@
+ void X11DRV_SetLayeredWindowAttributes( HWND hwnd, COLORREF key, BYTE alpha, DWORD flags )
+ {
+     struct x11drv_win_data *data = get_win_data( hwnd );
++    BOOL dimmer = afi_is_dimmer( alpha, flags );
++
++    alpha = afi_no_dimmer_alpha( alpha, flags );
+ 
+     if (data)
+     {
+@@ -3500,6 +3568,7 @@
+         if (data->whole_window)
+         {
+             sync_window_opacity( data->display, data->whole_window, alpha, flags );
++            if (dimmer) afi_hide_dimmer( data->display, data->whole_window );
+             XFlush( data->display );
+         }
+ 
+@@ -3512,6 +3581,7 @@
+         if (win)
+         {
+             sync_window_opacity( gdi_display, win, alpha, flags );
++            if (dimmer) afi_hide_dimmer( gdi_display, win );
+             if (flags & LWA_COLORKEY)
+                 FIXME( "LWA_COLORKEY not supported on foreign process window %p\n", hwnd );
+             XFlush( gdi_display );
+@@ -3526,12 +3596,16 @@
+ void X11DRV_UpdateLayeredWindow( HWND hwnd, BYTE alpha, UINT flags )
+ {
+     struct x11drv_win_data *data;
++    BOOL dimmer = afi_is_dimmer( alpha, flags );
++
++    alpha = afi_no_dimmer_alpha( alpha, flags );
+ 
+     if (!(data = get_win_data( hwnd ))) return;
+ 
+     if (data->whole_window)
+     {
+         sync_window_opacity( data->display, data->whole_window, alpha, flags );
++        if (dimmer) afi_hide_dimmer( data->display, data->whole_window );
+         XFlush( data->display );
+     }
+ 
