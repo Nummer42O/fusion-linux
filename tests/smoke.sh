@@ -664,6 +664,11 @@ liveLockOut="$(
     || fail "stateLock must refuse a lock whose owner is alive"
 pass "state lock survives stale holders"
 
+assertContains "$(cat "$baseDir/lib/90_install.sh")" \
+    'Name=Autodesk Fusion Identity Manager (${optRuntime:-wine}, $afiInstallId)' \
+    "the adskidmgr handler must carry a distinguishing name per installation"
+pass "adskidmgr handler naming"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (

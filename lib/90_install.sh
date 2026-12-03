@@ -1224,7 +1224,7 @@ StartupNotify=true
     installWriteFile "$idmDesktop" 0644 "[Desktop Entry]
 Version=1.0
 Type=Application
-Name=Autodesk Fusion Identity Manager
+Name=Autodesk Fusion Identity Manager (${optRuntime:-wine}, $afiInstallId)
 Comment=Handles Autodesk identity callbacks
 Exec=\"$afiInstallDir/bin/autodesk_fusion_idm.sh\" %u
 MimeType=x-scheme-handler/adskidmgr;

@@ -17,6 +17,7 @@ function statusRun {
     local registryLines=()
     local manifestPath="$afiInstallManifestDir/manifest"
     local manifestState=""
+    local recordedWine=""
     local manifestId=""
     local manifestPrefix=""
     local manifestSteps=0
@@ -236,8 +237,19 @@ function doctorRun {
                 doctorCheck "System Wine available" command -v wine || issues=$((issues + 1))
                 ;;
             wine-fix)
-                doctorCheck "Patched Wine available" test -x "$afiWineBuildDir/bin/wine" \
-                    || issues=$((issues + 1))
+                # The runtime may have been built in a work directory that the
+                # current invocation does not know about, so trust the artefact
+                # recorded in the manifest first.
+                recordedWine="$(sed -n "s|^artifact\.\(.*/bin/wine\)=.*|\1|p" \
+                    "$manifestPath" 2>/dev/null | head -n1)"
+                if [[ -n "$recordedWine" ]]; then
+                    doctorCheck "Patched Wine available" test -x "$recordedWine" \
+                        || issues=$((issues + 1))
+                else
+                    doctorCheck "Patched Wine available in $afiWineBuildDir" \
+                        test -x "$afiWineBuildDir/bin/wine" \
+                        || issues=$((issues + 1))
+                fi
                 ;;
             proton)
                 doctorCheck "Proton runtime available" \

@@ -792,3 +792,22 @@ The same binary installs cleanly when started from inside the prefix.
 Decision: stage it at `drive_c/temp/afi-idm-setup.exe`, run from that directory
 with `C:\\temp\\afi-idm-setup.exe`, and delete the copy afterwards. Verified on
 the branch: 1.19.2 installed, registry key written, `quitOnIdleDelay` 5 minutes.
+
+### Follow-up: handler naming, xdg-mime fallback, doctor wording (2026-12-03)
+
+Three small findings from the wine-fix test:
+
+- **Two installations registered identically named `adskidmgr` handlers**, so the
+  browser showed a chooser where both entries read the same. The desktop entry
+  now carries the runner and install id:
+  `Autodesk Fusion Identity Manager (<runtime>, <install id>)`.
+- **`xdg-mime query default` still reported the older handler** while `gio mime`
+  and `~/.config/mimeapps.list` named the new one. Cause: when the entry in
+  `mimeapps.list` is not resolvable by xdg-utils' `desktop_file_to_binary`, it
+  falls back to `mimeinfo.cache`, whose entries are ordered by file name - and
+  the older install id sorts first. Browsers resolve through GIO, so the callback
+  path was correct; left as is (cosmetic) instead of fighting xdg-utils.
+- **`doctor` warned `Patched Wine available`** because it looked for the runtime
+  in the *current* work directory, which need not be the one used at install
+  time. It now trusts the artefact path recorded in the manifest and only falls
+  back to `$WORK_DIR/fusion-wine-build/bin/wine`, with the path in the message.
