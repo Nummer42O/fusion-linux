@@ -318,9 +318,12 @@ is missing components and Fusion stops at “Loading additional modules”.
 The client step therefore verifies the launcher configuration after the two
 silent passes and, when it is still missing, runs the installer once
 **without `--quiet`** — the “Autodesk Application Installer” window — and waits
-for the ini to appear. If it never does, the step fails and points at
-`logs/FusionClientInstaller_3.log` and the streamer log inside the prefix. A
-repair can take 15 minutes or more. The step's check re-runs it on a later
+for the ini to appear. That pass is stopped as soon as the ini is configured: it
+can otherwise end in `VersionExists: No need to update` and then leave its window
+open, idling until the timeout (observed on a Wayland installation, where the
+tree was complete after 12 minutes but the step kept waiting). If the ini never
+appears, the step fails and points at `logs/FusionClientInstaller_3.log` and the
+streamer log inside the prefix. A repair can take 15 minutes or more. The step's check re-runs it on a later
 `install` when the ini is still a placeholder or `Fusion360.exe` is missing, so
 an existing, silently broken installation is repaired without `--clean` or a new
 prefix.

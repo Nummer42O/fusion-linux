@@ -900,11 +900,31 @@ function installStepDxvk {
     logSuccess "DXVK installed"
 }
 
+# Waits until the launcher is configured or the given installer process ends.
+# The Autodesk Application Installer can finish its work and then keep a window
+# open, waiting for a click nobody will give; the caller stops it as soon as the
+# launcher is configured instead of waiting for it to exit.
+function installWaitForLauncher {
+    local passPid="$1"
+    local attempts="${2:-240}"
+    local interval="${afiLauncherWaitInterval:-5}"
+    local i
+
+    for ((i = 0; i < attempts; i++)); do
+        installLauncherConfigured && return 0
+        kill -0 "$passPid" 2>/dev/null || return 1
+        sleep "$interval"
+    done
+
+    return 1
+}
+
 function installStepClient {
     local logDir="$afiInstallDir/logs"
     local installer
     local fusionExe
     local wait
+    local passPid
 
     if ((optDryRun == 1)); then
         logInfo "[dry-run] would install the Fusion client into $winePfx"
@@ -946,14 +966,27 @@ function installStepClient {
         logWarn "The silent installer passes did not configure the Fusion launcher."
         logInfo "Running the Autodesk Application Installer once without --quiet so the streamer can finish..."
         if ((protonUmu == 1)); then
-            timeout -k 5m 30m "$umuRunPath" "$installer" \
-                >>"$logDir/FusionClientInstaller_3.log" 2>&1 \
-                || logWarn "The visible Autodesk Application Installer pass did not exit cleanly."
+            "$umuRunPath" "$installer" >>"$logDir/FusionClientInstaller_3.log" 2>&1 &
         else
-            timeout -k 5m 30m "$wineBin" "$installer" \
-                >>"$logDir/FusionClientInstaller_3.log" 2>&1 \
-                || logWarn "The visible Autodesk Application Installer pass did not exit cleanly."
+            "$wineBin" "$installer" >>"$logDir/FusionClientInstaller_3.log" 2>&1 &
         fi
+        passPid=$!
+
+        # Stop the pass as soon as the launcher is configured: it may otherwise
+        # sit in front of an open window for the whole timeout (observed after
+        # the streamer ended in "VersionExists" and left the window up).
+        if ! installWaitForLauncher "$passPid"; then
+            logWarn "The visible Autodesk Application Installer pass did not configure the launcher in time."
+        fi
+
+        if kill -0 "$passPid" 2>/dev/null; then
+            logInfo "Stopping the Autodesk Application Installer (its work is done)."
+            kill "$passPid" 2>/dev/null || true
+            sleep 2
+            kill -9 "$passPid" 2>/dev/null || true
+        fi
+        wait "$passPid" 2>/dev/null || true
+        pkill -f -- "$installer" 2>/dev/null || true
 
         # The streamer writes the launcher configuration shortly after it exits.
         for ((wait = 0; wait < 10; wait++)); do

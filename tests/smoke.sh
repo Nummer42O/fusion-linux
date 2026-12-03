@@ -851,6 +851,45 @@ assertContains "$(cat "$baseDir/lib/90_install.sh")" "installStageWineGecko" \
     "the wine-fix runtime must stage the Gecko addon"
 pass "Wine Gecko addon staging"
 
+waitConfigured="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiLauncherWaitInterval=0
+    installLauncherConfigured() { return 0; }
+    sleep 30 & passPid=$!
+    installWaitForLauncher "$passPid" 1 && printf 'configured'
+    kill "$passPid" 2>/dev/null || true
+)" || true
+[[ "$waitConfigured" == "configured" ]] \
+    || fail "installWaitForLauncher must return as soon as the launcher is configured"
+waitAlive="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiLauncherWaitInterval=0
+    installLauncherConfigured() { return 1; }
+    sleep 30 & passPid=$!
+    installWaitForLauncher "$passPid" 2 || printf 'still-unconfigured'
+    kill "$passPid" 2>/dev/null || true
+)" || true
+[[ "$waitAlive" == "still-unconfigured" ]] \
+    || fail "installWaitForLauncher must give up after its attempts"
+waitGone="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiLauncherWaitInterval=0
+    installLauncherConfigured() { return 1; }
+    installWaitForLauncher 999999 3 || printf 'process-gone'
+)" || true
+[[ "$waitGone" == "process-gone" ]] \
+    || fail "installWaitForLauncher must stop when the installer process ends"
+pass "client step stops waiting once the launcher is configured"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (

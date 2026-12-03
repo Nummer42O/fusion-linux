@@ -1027,3 +1027,25 @@ Only the 64-bit addon is staged - Fusion is 64-bit and that is what the dialog
 installed on this machine (`system32/gecko/2.47.4/wine_gecko`). System `wine`
 would need root for `/usr/share/wine/gecko`, so it is not covered; Proton ships
 its own runtime and did not prompt.
+
+### Fix: stop the visible client pass once the launcher is configured (2026-12-03)
+
+On the Wayland installation the third (visible) `FusionClientInstaller.exe` pass
+spent ~23 minutes with the production tree already complete (102,946 files,
+6.2 GB) and `FusionLauncher.exe.ini` configured. The streamer log ended in
+
+```
+adsk.dls.streamer.exceptions.VersionExists: No need to update. 2707.1.23 installed
+```
+
+and the process sat at 0.4 % CPU in `pipe_read` behind an open "Autodesk
+Application Installer" window, waiting for a click nobody would give. Only the
+30-minute `timeout` would have ended it; killing it let the step's
+`installLauncherConfigured` check pass and the installation finished immediately.
+
+The pass now runs in the background and `installWaitForLauncher` polls the
+launcher configuration (5 s interval, 240 attempts): as soon as the ini is
+configured - or the process exits - the pass is stopped (`kill`, then `-9`, plus
+`pkill -f` on the installer path) and the existing verification follows. A
+diagnostic warning is logged when the launcher does not appear in time. The
+helper is covered by three tests (configured, still running, process gone).
