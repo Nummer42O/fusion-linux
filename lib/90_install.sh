@@ -135,6 +135,31 @@ function installGlibcAtLeast {
     [[ "$(printf '%s\n%s\n' "$want" "$have" | sort -V | tail -n1)" == "$have" ]]
 }
 
+# Stages Wine's Gecko addon in the runtime's share/wine/gecko/ directory. Wine
+# installs it from there instead of interrupting the installation with a download
+# prompt, and the Fusion streamer's HTML view needs it (its absence crashed
+# nujsbridgepythonextension10.pyd in earlier runs).
+function installStageWineGecko {
+    local targetDir="$afiWineBuildDir/share/wine/gecko"
+    local target="$targetDir/$afiWineGeckoName"
+
+    [[ -f "$target" ]] && return 0
+
+    if ((optDryRun == 1)); then
+        logInfo "[dry-run] would stage Wine Gecko in $targetDir"
+        return 0
+    fi
+
+    downloadFetch "$afiWineGeckoName" "$afiWineGeckoUrl" \
+        "$afiDownloadDir" "$afiWineGeckoSha256"
+    ensureDir "$targetDir"
+    cp -f -- "$afiDownloadDir/$afiWineGeckoName" "$target" \
+        || die "Could not stage Wine Gecko in $targetDir" "$afiExitError"
+
+    stateRecordSystem "gecko" "staged Wine Gecko in $targetDir"
+    logSuccess "Wine Gecko staged (Wine will not prompt for it)"
+}
+
 function installResolveWineFixRuntime {
     local archive="$afiDownloadDir/fusion-wine-build.tar.gz"
 
@@ -142,12 +167,14 @@ function installResolveWineFixRuntime {
         wineBin="$afiWineBuildDir/bin/wine"
         wineServerBin="$afiWineBuildDir/bin/wineserver"
         wineBootBin="$afiWineBuildDir/bin/wineboot"
+        installStageWineGecko
         stateRecordArtifact "$afiWineBuildDir/bin/wine"
         return 0
     fi
 
     if ((optDryRun == 1)); then
         logInfo "[dry-run] would prepare patched Wine runtime"
+        installStageWineGecko
         wineBin="$afiWineBuildDir/bin/wine"
         wineServerBin="$afiWineBuildDir/bin/wineserver"
         wineBootBin="$afiWineBuildDir/bin/wineboot"
@@ -199,6 +226,7 @@ function installResolveWineFixRuntime {
     wineBin="$afiWineBuildDir/bin/wine"
     wineServerBin="$afiWineBuildDir/bin/wineserver"
     wineBootBin="$afiWineBuildDir/bin/wineboot"
+    installStageWineGecko
     stateRecordArtifact "$afiWineBuildDir/bin/wine"
 }
 

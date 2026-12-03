@@ -1006,3 +1006,24 @@ the undo entry (`removePackages`) covers only what was actually installed.
 Side effect worth having: a re-installation into a new `--dir` no longer needs
 root when all dependencies are present, which makes unattended test runs
 possible.
+
+### Fix: stage Wine's Gecko addon so nothing prompts mid-install (2026-12-03)
+
+During a client installation Wine showed its "Gecko is not installed" dialog,
+which is not automatable and — when declined or unreachable — crashed the Fusion
+streamer (`nujsbridgepythonextension10.pyd` -> `python314` -> `streamer`, null
+dereference after `create_document_object` returned CLASS_E_CLASSNOTAVAILABLE,
+leaving a `backtrace.txt` in the prefix).
+
+Wine installs the addon from its own `share/wine/gecko/` directory before it
+offers a download (`dlls/appwiz.cpl/addons.c`), so `installResolveWineFixRuntime`
+now stages `wine-gecko-2.47.4-x86_64.msi` there: pinned URL, SHA-256
+`e590b7d9...066f`, 53,898,752 bytes, fetched into the download cache once and
+skipped when already present. That covers both `--runtime-source build` and
+`prebuilt`, and existing runtimes pick it up on the next `install` (the early
+return path stages it too).
+
+Only the 64-bit addon is staged - Fusion is 64-bit and that is what the dialog
+installed on this machine (`system32/gecko/2.47.4/wine_gecko`). System `wine`
+would need root for `/usr/share/wine/gecko`, so it is not covered; Proton ships
+its own runtime and did not prompt.

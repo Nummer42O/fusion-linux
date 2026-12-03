@@ -1,5 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154
+# Constants are consumed by other modules.
+# shellcheck disable=SC2034
 #
 # Atomic downloads and the on-disk download cache.
 #
@@ -9,6 +11,13 @@ readonly afiWinetricksUrl="https://raw.githubusercontent.com/Winetricks/winetric
 readonly afiFusionInstallerUrl="https://dl.appstreaming.autodesk.com/production/installers/Fusion%20Admin%20Install.exe"
 readonly afiWebView2Url="https://go.microsoft.com/fwlink/?linkid=2124701"
 readonly afiSiappdllUrl="$afiRepoUrl/files/extras/patched-dlls/siappdll.dll"
+
+# Wine installs Gecko from its own share/wine/gecko/ directory before it offers a
+# download dialog (dlls/appwiz.cpl/addons.c). Without Gecko the Fusion streamer's
+# HTML view dies in nujsbridgepythonextension10.pyd and leaves a backtrace.txt.
+readonly afiWineGeckoName="wine-gecko-2.47.4-x86_64.msi"
+readonly afiWineGeckoUrl="https://dl.winehq.org/wine/wine-gecko/2.47.4/$afiWineGeckoName"
+readonly afiWineGeckoSha256="e590b7d988a32d6aa4cf1d8aa3aa3d33766fdd4cf4c89c2dcc2095ecb28d066f"
 
 # Identity Manager payload. Pinned by its UPI2 and served from Autodesk's public
 # fulfilment CDN (no account, no token - same class of link as the Fusion admin

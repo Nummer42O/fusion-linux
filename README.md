@@ -121,6 +121,14 @@ Runtime behaviour:
   installer offers to add the recorded WineHQ repository and install
   `winehq-staging`.
 - `wine-fix` uses the patched Wine runtime in `$WORK_DIR/fusion-wine-build`.
+  The runtime also stages `wine-gecko-2.47.4-x86_64.msi` in its
+  `share/wine/gecko/` directory (pinned URL and SHA-256, ~51 MB): Wine installs the
+  addon from there instead of interrupting the client installation with a
+  "Gecko is not installed" dialog, and Fusion's streamer needs it — without Gecko
+  its HTML view crashed in `nujsbridgepythonextension10.pyd` and left a
+  `backtrace.txt` in the prefix. Only the 64-bit addon is staged, which is all
+  Fusion uses; 32-bit applications would still be asked. System `wine` and
+  Proton are not touched.
   `--runtime-source=build` compiles it locally, `prebuilt` downloads a prepared
   archive, `auto` (default) picks whichever works here: the prebuilt archive is
   linked against **glibc 2.38** (Ubuntu 24.04 and newer), so on older systems

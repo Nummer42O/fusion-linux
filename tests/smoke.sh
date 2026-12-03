@@ -809,6 +809,48 @@ fi
     || fail "apt-get must not run when every package is already installed"
 pass "apt only receives missing packages"
 
+geoRuntime="$tmpDir/geo-runtime"
+mkdir -p "$geoRuntime/share/wine/gecko"
+geoOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/60_download.sh"
+    source "$baseDir/lib/90_install.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    optOffline=1 afiCurrentJournal="" afiDownloadDir="$tmpDir/geo-dl"
+    afiWineBuildDir="$geoRuntime"
+    uiInit >/dev/null 2>&1
+    installStageWineGecko && printf 'fetched'
+)" || true
+[[ -z "$geoOut" ]] \
+    || fail "installStageWineGecko must not report success when the MSI is missing"
+touch "$geoRuntime/share/wine/gecko/wine-gecko-2.47.4-x86_64.msi"
+geoOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/60_download.sh"
+    source "$baseDir/lib/90_install.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    optOffline=1 afiCurrentJournal="" afiDownloadDir="$tmpDir/geo-dl"
+    afiWineBuildDir="$geoRuntime"
+    uiInit >/dev/null 2>&1
+    installStageWineGecko && printf 'present'
+)" || true
+[[ "$geoOut" == "present" ]] \
+    || fail "installStageWineGecko must skip an already staged Gecko"
+geoUrl="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/60_download.sh"
+    printf "%s" "$afiWineGeckoUrl"
+)"
+assertContains "$geoUrl" "wine-gecko/2.47.4/wine-gecko-2.47.4-x86_64.msi" \
+    "the Gecko addon must be pinned by URL"
+assertContains "$(cat "$baseDir/lib/90_install.sh")" "installStageWineGecko" \
+    "the wine-fix runtime must stage the Gecko addon"
+pass "Wine Gecko addon staging"
+
 launcherInstall="$tmpDir/launcher-install"
 mkdir -p "$launcherInstall/bin" "$launcherInstall/logs"
 (
