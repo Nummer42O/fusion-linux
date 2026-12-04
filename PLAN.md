@@ -1250,3 +1250,34 @@ Rejected alternatives: deleting the files without disabling the builder (it
 recreates them whenever a session registers the scheme again), removing
 `HKCR\fusion360` from the registry (Fusion re-adds it at every start, and the
 scheme may be useful later), and renaming the generated entry (Wine owns it).
+
+### Docs: README split into Installation, Usage and Documentation (2026-12-04)
+
+The README had grown to 1041 lines with no navigation: supported systems,
+requirements, commands, deep implementation notes and the legacy uninstall guide
+were interleaved. Restructured into four parts - `Installation` (requirements,
+download, test), `Usage` (commands, global options, one section per command, exit
+codes) and `Documentation` (a linked table of contents plus one topic per
+subject), followed by `Future plans`.
+
+Content moved rather than rewritten, with these substantive changes:
+
+- the deep dives under `install` became Documentation topics and are linked from
+the option they belong to (`--gpu`, `--firefox`, `--extensions`, `--no-dimmer`,
+`--idm-installer`, `--runtime`);
+- `--gpu` documentation was nested under "Proton, umu-launcher and Python" and the
+`build` section had the dependency section inside it, which left it without a
+body; both fixed;
+- exit code `70` removed: `notImplemented` is no longer called anywhere, so
+nothing raises it. The launcher codes (5, 6) are not installer codes and are
+linked instead;
+- Requirements gained `pyenv` (build dependency of the CPython fallback), Docker
+and the prebuilt-runner glibc constraint, with the three build package groups in
+collapsed `<details>` blocks fed from `lib/50_deps.sh`;
+- the canvas gap table was stale: it still said DXVK lags one frame, which the
+`win32u-vulkan-wait-for-present` patch fixed. Now: DXVK is correct *and* draws the
+edge highlight, the OpenGL canvas is correct but draws no highlight;
+- `Future plans` became checkboxes with partially completed entries split, and
+"non-apt distributions are out of scope" moved to the Requirements table.
+
+Upstream reference moved into the intro, `## Project source` removed.
