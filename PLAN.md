@@ -1279,6 +1279,9 @@ rather than listing apt package names;
 `win32u-vulkan-wait-for-present` patch fixed. Now: DXVK is correct *and* draws the
 edge highlight, the OpenGL canvas is correct but draws no highlight;
 - `Future plans` became checkboxes with partially completed entries split, and
-"non-apt distributions are out of scope" moved to the Requirements table.
+"non-apt distributions are out of scope" moved to the Requirements table;
+- `Runtime choices` gained a comparison table of how the three runtimes look in
+practice (window frames, canvas lag, edge highlight, panels, modal dimmer), marked
+with the caveat that only the `wine-fix` column was measured directly.
 
 Upstream reference moved into the intro, `## Project source` removed.

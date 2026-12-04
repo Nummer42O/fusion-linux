@@ -123,6 +123,8 @@ A real installation is verified with `doctor`:
 
 ## Usage
 
+The base script provides multiple subcommands for (un)installation, building, etc. which can be invoked as follows:
+
 ```bash
 ./autodesk_fusion_installer_x86-64.sh --help
 ./autodesk_fusion_installer_x86-64.sh status
@@ -131,6 +133,7 @@ A real installation is verified with `doctor`:
 
 The default installation directory is `$HOME/.autodesk_fusion`; the default work
 directory is `$PWD`, see [Work directory and artifacts](#work-directory-and-artifacts).
+Their values are universsal for all subcommands and can be changed using the global arguments below.
 
 ### Commands
 
@@ -159,10 +162,13 @@ directory is `$PWD`, see [Work directory and artifacts](#work-directory-and-arti
 | `--offline` | Use only cached downloads, see [Downloads, checksums and pinning](#downloads-checksums-and-pinning) |
 | `--refresh` | Re-download cached files |
 
-`--offline` and `--refresh` cannot be combined. `--yes` is the only
-non-interactive switch; there is no separate `--non-interactive` flag.
+> [!NOTE]
+> `--offline` and `--refresh` cannot be combined.
 
 ### install
+
+`install` is the main command for installation Autodesk Fusion and can run `build` automatically if required.
+_This is probably what you want._
 
 ```bash
 ./autodesk_fusion_installer_x86-64.sh install [options]
@@ -204,6 +210,9 @@ Examples:
 
 ### uninstall
 
+`uninstall` uses the installation manifest to undo the changes made to the system by the install command.
+What exactly is removed can be toggled using arguments.
+
 ```bash
 ./autodesk_fusion_installer_x86-64.sh uninstall --dir "$HOME/.autodesk_fusion"
 ./autodesk_fusion_installer_x86-64.sh uninstall --all
@@ -228,6 +237,9 @@ run may leave behind is described in
 anything.
 
 ### build
+
+`build` is a dedicated build command and is usually not required as it can be invoked by `install` automatically when required.
+The command gives slightly better control over the build process and is meant for advanced users.
 
 ```bash
 ./autodesk_fusion_installer_x86-64.sh build wine [--jobs N] [--clean]
@@ -275,37 +287,55 @@ like any other unknown option.
 
 ### status
 
+`status` shows the platform, work/install/runtime/state paths, the manifest state and the
+registry. `--json` emits the same data as JSON.
+
 ```bash
 ./autodesk_fusion_installer_x86-64.sh status [--dir DIR] [--json]
 ```
 
-Shows the platform, work/install/runtime/state paths, the manifest state and the
-registry. `--json` emits the same data as JSON.
-
 ### doctor
+
+`doctor` performs checks to ensure the installation can succeed or what current state the last installation left behind. It returns status 1 when issues are found.
+
+<details>
+<summary>Unfold to see a comprehensive list of checks.</summary>
+
+- required commands
+- work-directory writability
+- manifest state
+- prefix/runtime presence
+- the patched runtime
+- the recorded Proton Python and its shim
+- the umu bundle
+- wrappers and Steam Runtime variant
+- the Fusion client (`production/<hash>/Fusion360.exe`)
+- the configured graphics driver
+- the WebView2 runtime
+- a leftover `bcp47langs` override
+- whether `AFI_NO_DIMMER` is backed by a runtime that carries the patch
+- the vendor Identity Manager
+- registry entries pointing to missing directories
+
+</details>
+&nbsp;
 
 ```bash
 ./autodesk_fusion_installer_x86-64.sh doctor [--dir DIR]
 ```
 
-Checks required commands, work-directory writability, manifest state,
-prefix/runtime presence, the patched runtime, the recorded Proton Python and its
-shim, the umu bundle, wrappers and Steam Runtime variant, the Fusion client
-(`production/<hash>/Fusion360.exe`), the configured graphics driver, the WebView2
-runtime, a leftover `bcp47langs` override, whether `AFI_NO_DIMMER` is backed by a
-runtime that carries the patch, the vendor Identity Manager and registry entries
-pointing to missing directories. It returns status 1 when issues are found. What
-to do with a finding is described in
-[Diagnosing a failed launch](#diagnosing-a-failed-launch) and
-[Recovering from a broken installation](#recovering-from-a-broken-installation).
+What to do with a finding is described in [Diagnosing a failed launch](#diagnosing-a-failed-launch) and [Recovering from a broken installation](#recovering-from-a-broken-installation).
 
 ### clean
+
+`clean` is intended to remove build artifacts, etc. but leaver the running installation intact.
+This is especially useful when building wine-fix from source as the resulting source and build directories can take up multiple GB of storage but are no longer required after installation.
 
 ```bash
 ./autodesk_fusion_installer_x86-64.sh clean [--artifacts|--cache|--logs|--all]
 ```
 
-| Scope | Removes |
+| Option | Removes |
 |-------|---------|
 | `--artifacts` | `fusion-wine-source`, `fusion-wine-build`, `fusion-proton-source`, `fusion-proton-build` |
 | `--cache` | `downloads/` |
@@ -338,8 +368,7 @@ see [Diagnosing a failed launch](#diagnosing-a-failed-launch).
 Behaviour that is worth knowing before or after an installation: why the
 installer does things the way it does, which parts of a Fusion installation are
 fragile under Wine, what a run can leave behind and how to recover from a broken
-state. The [Usage](#usage) sections only describe the switches and link here for
-the details.
+state.
 
 - [Runtime choices](#runtime-choices)
 - [Wayland and XWayland](#wayland-and-xwayland)
@@ -395,6 +424,26 @@ through **umu-launcher**, see [Proton runtime and umu-launcher](#proton-runtime-
 
 `--install-to-steam` only copies into an existing real `compatibilitytools.d`;
 the installer never creates a fake Steam directory.
+
+How the three runtimes look and behave in practice, with the reasoning in the
+linked sections:
+
+| | `wine` | `wine-fix` | `proton` |
+|---|---|---|---|
+| Window frames | GNOME | GNOME (stock Wine honours `Decorated=Y`) | Windows-style, see [Window frames on Proton](#window-frames-on-proton) |
+| Selection rectangles, picking | one frame behind | correct | one frame behind, unpatched like `wine` |
+| Edge highlight | only on the DXVK canvas, and late | only on the DXVK canvas, correct | only on the DXVK canvas, and late |
+| Data Panel, Notification Area | render (DXVK is installed into the prefix) | render | render (DXVK ships with Proton) |
+| Modal dimmer behind “New Design” | black rectangle | black rectangle, `--no-dimmer` hides it | black rectangle |
+
+The canvas rows assume the driver `--gpu` selects: the highlight is a DXVK-path
+feature, so `--gpu intel` (OpenGL) means no highlight on any runtime. Only the
+`wine-fix` column was measured directly; the `wine` and `proton` columns follow
+from the patches they do not carry. See
+[Canvas rendering](#canvas-rendering-selection-highlights-and-picking),
+[The modal dimmer overlay](#the-modal-dimmer-overlay) and
+[Data Panel and Notification Area on Wine](#data-panel-and-notification-area-on-wine)
+for the details and the measurements.
 
 ### Wayland and XWayland
 
