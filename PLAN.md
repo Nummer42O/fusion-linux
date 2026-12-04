@@ -1282,6 +1282,9 @@ edge highlight, the OpenGL canvas is correct but draws no highlight;
 "non-apt distributions are out of scope" moved to the Requirements table;
 - `Runtime choices` gained a comparison table of how the three runtimes look in
 practice (window frames, canvas lag, edge highlight, panels, modal dimmer), marked
-with the caveat that only the `wine-fix` column was measured directly.
+with the caveat that only the `wine-fix` column was measured directly;
+- the raw file is now one sentence per line (no hard wrapping at 80 columns), with
+list continuations indented to the marker width, so the source diffs cleanly per
+sentence.
 
 Upstream reference moved into the intro, `## Project source` removed.
