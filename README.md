@@ -3,10 +3,18 @@
 A source-based installer for Autodesk Fusion on Ubuntu, reworked from
 [cryinkfly/Autodesk-Fusion-360-on-Linux](https://codeberg.org/cryinkfly/Autodesk-Fusion-360-on-Linux).
 The original upstream script and its documentation are not part of this
-repository. The installer is not a single-file release: the entrypoint expects the
-adjacent `lib/` directory, so it always runs from a checkout of the repository.
+repository.
+
+> **AI-generated code.** This installer was written by an AI coding assistant
+> (Cline) under human direction and is tested on the systems described below.
+> Read what it does before you run it with `sudo`, and keep in mind that `--yes`
+> turns every confirmation into an unattended change to your system.
 
 ## Installation
+
+Check the requirements, clone the repository and run the smoke test; the
+installation itself is one `install` command, described in [Usage](#usage).
+Re-running an installation is safe, it resumes at the first incomplete step.
 
 ### Requirements
 
@@ -23,12 +31,12 @@ The installer is x86_64-only.
 - `sudo` access for apt, WineHQ/Mozilla repository setup and system changes
 - at least 10 GB free space in the installation filesystem, more for source trees
   and builds
-- a graphical session for running Fusion; on Wayland see
-  [Wayland sessions](#wayland-sessions)
+- a graphical session for running Fusion; Wine talks X11, so X11 or XWayland is
+  required (see [Wayland and XWayland](#wayland-and-xwayland))
 - for `--runtime proton`: Python 3.12+. The system `python3` is used when it is at
   least 3.12, otherwise the pinned CPython 3.12.16 is built with **`pyenv`**,
   which must be installed and in `PATH` (`$PYENV_ROOT/bin` and `~/.pyenv/bin` are
-  probed as well)
+  probed as well; see [Build dependencies](#build-dependencies))
 - for `--runtime proton`: 2–3 GB extra for the umu-launcher Steam Runtime, which
   is downloaded on first use
 - for `--runtime wine-fix --runtime-source prebuilt`: glibc 2.38 or newer
@@ -38,55 +46,52 @@ The installer is x86_64-only.
 
 #### Build dependencies
 
-These are only needed when the installer has to compile something. Each group is
-installed after confirmation, and only the packages that are actually missing are
-handed to `apt-get` (see [Dependency installation](#dependency-installation)).
+Two tools are **not** installed by the installer and must be present when they are
+needed: `pyenv` (only when the Proton runtime has to build CPython 3.12) and
+Docker (only for `build proton`). Everything that is needed to *compile* —
+toolchain, cross compilers, development headers — is installed by the installer
+after one confirmation, and only the packages that are missing are handed to
+`apt-get` (see [Dependency installation](#dependency-installation)).
 
 <details>
-<summary>Wine build: <code>--runtime wine-fix --runtime-source build</code>, <code>build wine</code></summary>
+<summary>Wine runtime: the installer brings the toolchain</summary>
 
-`build-essential bison ccache flex gettext git pkg-config wayland-protocols
-g++-mingw-w64-i686 g++-mingw-w64-x86-64 g++-multilib gcc-mingw-w64-i686
-gcc-mingw-w64-x86-64 gcc-multilib` and the development headers
-`libasound2-dev libcapi20-dev libcups2-dev libdbus-1-dev libfontconfig1-dev
-libfreetype6-dev libgl1-mesa-dev libglu1-mesa-dev libgnutls28-dev libgphoto2-dev
-libgsm1-dev libice-dev libjpeg-dev libkrb5-dev liblcms2-dev libldap2-dev
-libmpg123-dev libncurses-dev libopenal-dev libosmesa6-dev libpcap-dev libpng-dev
-libpulse-dev libsane-dev libsdl2-dev libsm-dev libtiff-dev libudev-dev
-libunwind-dev libusb-1.0-0-dev libv4l-dev libvulkan-dev libwayland-dev libx11-dev
-libxcomposite-dev libxcursor-dev libxext-dev libxfixes-dev libxft-dev libxi-dev
-libxinerama-dev libxkbcommon-dev libxml2-dev libxrandr-dev libxrender-dev
-libxslt1-dev libxt-dev libxxf86vm-dev`.
+Building the patched Wine runtime needs a C/C++ toolchain with multilib support,
+bison, flex, ccache, gettext, pkg-config and the MinGW cross compilers (parts of
+Wine and its bundled `wine-mono` are built for Windows), plus several dozen
+development headers: X11/XCB, Wayland, Vulkan/OpenGL, ALSA, PulseAudio, CUPS,
+GnuTLS, fontconfig/freetype, the image libraries, SDL2 and a few more. The
+installer lists the group, asks once, and installs only what is missing; a warm
+ccache then makes rebuilding a single driver a matter of seconds. Source tree and
+build directory need a few GB in the work directory.
 
 </details>
 
 <details>
-<summary>CPython 3.12: pyenv fallback for <code>--runtime proton</code></summary>
+<summary>CPython 3.12 for the Proton runtime: install <code>pyenv</code> yourself</summary>
 
-`build-essential libbz2-dev libffi-dev liblzma-dev libncurses-dev libreadline-dev
-libsqlite3-dev libssl-dev xz-utils zlib1g-dev`. `curl`, `git` and
-`ca-certificates` come from the core runtime group.
+umu-launcher needs Python 3.12+. When the system `python3` is older (Ubuntu 22.04
+ships 3.10), the installer compiles the pinned CPython 3.12.16 with `pyenv` — but
+it does **not** install `pyenv`. Install it the way its documentation describes
+(the `pyenv-installer` script or a distribution package), put it in `PATH`, and
+keep the default `$PYENV_ROOT` or export it: the installer probes `pyenv` in
+`PATH`, `$PYENV_ROOT/bin` and `~/.pyenv/bin`. The headers CPython needs are part
+of the installer's package group, the build output goes to
+`logs/python-build.log` and takes a few minutes.
 
 </details>
 
 <details>
-<summary>32-bit graphics stack: umu-launcher for <code>--runtime proton</code></summary>
+<summary>Proton builds: install Docker yourself</summary>
 
-`libgl1-mesa-dri:i386 libglx-mesa0:i386 libzstd1`, which also enables the i386
-foreign architecture. The umu Python dependencies are bundled in its zipapp.
+`build proton` and `install --runtime proton --runtime-source build` run the
+SteamRT 4 build container, so a working Docker daemon is required — rootful or
+rootless, both are detected and reported. Podman and Docker wrappers are rejected
+on purpose, because the build scripts call `docker` directly. The first build
+pulls the SteamRT SDK image (~9.5 GB); later builds reuse it unless
+`--remove-build-image` was used.
 
 </details>
-
-#### Wayland sessions
-
-Fusion runs on a Wayland desktop through **XWayland**. The patched Wine runtime
-is built with the X11 driver only (`winex11.drv`); Wine's experimental Wayland
-driver is not built and Fusion is not supported on it. On a Wayland session
-XWayland provides `DISPLAY` (typically `:1` under mutter), so the installer and
-the launcher need no extra configuration — but XWayland has to be running:
-`echo "$DISPLAY"` must print something like `:1`, otherwise the prefix and
-Identity Manager steps have no display and fail. The offscreen-swap fix in the
-patched runtime applies to this path as well, since XWayland is still X11.
 
 ### Download
 
@@ -337,6 +342,7 @@ state. The [Usage](#usage) sections only describe the switches and link here for
 the details.
 
 - [Runtime choices](#runtime-choices)
+- [Wayland and XWayland](#wayland-and-xwayland)
 - [Proton runtime and umu-launcher](#proton-runtime-and-umu-launcher)
 - [Python for the Proton runtime](#python-for-the-proton-runtime)
 - [GPU driver selection](#gpu-driver-selection)
@@ -389,6 +395,17 @@ through **umu-launcher**, see [Proton runtime and umu-launcher](#proton-runtime-
 
 `--install-to-steam` only copies into an existing real `compatibilitytools.d`;
 the installer never creates a fake Steam directory.
+
+### Wayland and XWayland
+
+Fusion runs on a Wayland desktop through **XWayland**. The patched Wine runtime
+is built with the X11 driver only (`winex11.drv`); Wine's experimental Wayland
+driver is not built and Fusion is not supported on it. On a Wayland session
+XWayland provides `DISPLAY` (typically `:1` under mutter), so the installer and
+the launcher need no extra configuration — but XWayland has to be running:
+`echo "$DISPLAY"` must print something like `:1`, otherwise the prefix and
+Identity Manager steps have no display and fail. The offscreen-swap fix in the
+patched runtime applies to this path as well, since XWayland is still X11.
 
 ### Proton runtime and umu-launcher
 

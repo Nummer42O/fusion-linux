@@ -1273,7 +1273,8 @@ nothing raises it. The launcher codes (5, 6) are not installer codes and are
 linked instead;
 - Requirements gained `pyenv` (build dependency of the CPython fallback), Docker
 and the prebuilt-runner glibc constraint, with the three build package groups in
-collapsed `<details>` blocks fed from `lib/50_deps.sh`;
+collapsed `<details>` blocks that describe what the installer fetches for the user
+rather than listing apt package names;
 - the canvas gap table was stale: it still said DXVK lags one frame, which the
 `win32u-vulkan-wait-for-present` patch fixed. Now: DXVK is correct *and* draws the
 edge highlight, the OpenGL canvas is correct but draws no highlight;
