@@ -517,6 +517,7 @@ function installWriteProtonOverrides {
 "AdCefWebBrowser.exe"="builtin"
 "msvcp140"="native"
 "mfc140u"="native"
+"winemenubuilder.exe"=""
 
 [HKEY_CURRENT_USER\Software\Wine\X11 Driver]
 "Managed"="Y"
@@ -564,7 +565,59 @@ function installRemoveLegacyBcp47Override {
 
 function installOverridesCheck {
     [[ "$(stateManifestGet system.overrides)" == "applied" ]] || return 1
-    ! installLegacyBcp47Present
+    ! installLegacyBcp47Present || return 1
+    # Installations from before the winemenubuilder override get one more run so
+    # the stray "NLauncher Application" protocol entry disappears.
+    [[ "$(stateManifestGet system.menu-integration)" == "winemenubuilder disabled" ]]
+}
+
+# Wine's winemenubuilder turns Windows URL-protocol and file-type registrations
+# into desktop integration. Fusion adds a second launcher called "NLauncher
+# Application" for x-scheme-handler/fusion360 next to ours, plus eight Autodesk
+# file types, none of which can actually start Fusion (they run "wine start %u").
+# The builder is disabled for this prefix and its output is dropped here; an
+# empty DllOverride means "disabled" in Wine.
+function installRemoveWineMenuIntegration {
+    local extension path removed=0
+    local appsDir="$HOME/.local/share/applications"
+
+    ((optDryRun == 1)) && return 0
+
+    for path in "$appsDir/wine-protocol-fusion360.desktop" \
+        "$appsDir/wine/Programs/Autodesk" \
+        "$HOME/.local/share/desktop-directories/wine-Programs-Autodesk.directory" \
+        "$HOME/.config/menus/applications-merged/wine-Programs-Autodesk-Autodesk Fusion.menu"; do
+        [[ -e "$path" ]] || continue
+        if rm -rf -- "$path"; then
+            logDebug "Removed Wine integration artefact: $path"
+            removed=$((removed + 1))
+        else
+            logWarn "Could not remove $path"
+        fi
+    done
+
+    for extension in cam360 f2d f2t f3d f3z fbrd flbr fsch; do
+        path="$appsDir/wine-extension-$extension.desktop"
+        [[ -f "$path" ]] || continue
+        if rm -f -- "$path"; then
+            logDebug "Removed Wine file-type handler: $path"
+            removed=$((removed + 1))
+        else
+            logWarn "Could not remove $path"
+        fi
+    done
+
+    rmdir "$appsDir/wine/Programs" "$appsDir/wine" 2>/dev/null || true
+
+    if ((removed > 0)); then
+        logInfo "Removed $removed Wine-generated desktop entries for Fusion."
+        if ((optDryRun == 0)) && command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database "$appsDir" 2>/dev/null || true
+        fi
+    fi
+
+    stateRecordSystem "menu-integration" "winemenubuilder disabled"
+    return 0
 }
 
 function installStepOverrides {
@@ -599,6 +652,8 @@ function installStepOverrides {
             /v "msvcp140" /t REG_SZ /d native /f
         "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
             /v "mfc140u" /t REG_SZ /d native /f
+        "$wineBin" REG ADD "HKCU\\Software\\Wine\\DllOverrides" \
+            /v "winemenubuilder.exe" /t REG_SZ /d "" /f
         "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
             /v "Managed" /t REG_SZ /d "Y" /f
         "$wineBin" REG ADD "HKCU\\Software\\Wine\\X11 Driver" \
@@ -607,6 +662,8 @@ function installStepOverrides {
 
     installRemoveLegacyBcp47Override \
         || summaryAddNote "Proton may crash until the bcp47langs override is removed."
+
+    installRemoveWineMenuIntegration
 
     stateRecordSystem "overrides" "applied"
 }

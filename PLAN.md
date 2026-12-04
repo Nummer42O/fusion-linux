@@ -1219,3 +1219,34 @@ and `winedevice.exe` of the same session, but also anything a user has running a
 is unnecessary once the streamer is gone), and letting the launcher's session
 watchdog handle it (it only runs when Fusion is started, i.e. after the user sees
 the orphan).
+
+### Fix: Wine generated a second, misleading Fusion launcher (2026-12-03)
+
+After a clean install the application menu carried two Fusion entries: ours
+(`autodesk-fusion-<installId>.desktop`) and `wine-protocol-fusion360.desktop`,
+whose name is `NLauncher Application` and whose `Exec` is
+`env "WINEPREFIX=…" wine start %u`. Wine's `winemenubuilder.exe` creates it from
+`HKCR\fusion360` ("URL Protocol"), because the Fusion launcher registers the
+`fusion360://` scheme at start-up. The same builder produced eight Autodesk
+file-type handlers (`cam360 f2d f2t f3d f3z fbrd flbr fsch`) and the
+`wine/Programs/Autodesk` menu tree.
+
+None of them can start Fusion: they go through `wine start`, not our launcher,
+and the name misleads anyone looking for the real entry. Decision: disable the
+builder for the prefix with an empty `DllOverrides` value for
+`winemenubuilder.exe` (empty means *disabled* in Wine - the same mechanism that
+makes a `bcp47langs` empty override crash Fusion) and drop what earlier sessions
+created: the protocol file, the eight Autodesk extension handlers and the
+Autodesk menu tree. Handlers of unrelated file types are left alone, since they
+may belong to other software.
+
+`installOverridesCheck` now also requires `system.menu-integration=winemenubuilder
+disabled`, so an existing installation re-runs the overrides step once and is
+cleaned up by a plain `install` - no `--reinstall-prefix`, no manual `rm`. A smoke
+test creates the stray files plus an unrelated `wine-extension-pdf.desktop` and
+asserts that only the Fusion ones disappear.
+
+Rejected alternatives: deleting the files without disabling the builder (it
+recreates them whenever a session registers the scheme again), removing
+`HKCR\fusion360` from the registry (Fusion re-adds it at every start, and the
+scheme may be useful later), and renaming the generated entry (Wine owns it).

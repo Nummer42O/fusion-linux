@@ -276,6 +276,38 @@ repaired automatically; `doctor` also reports it. To fix a prefix by hand:
     reg delete "HKCU\Software\Wine\DllOverrides" /v bcp47langs /f
 ```
 
+The same step disables Wine's own desktop integration. `winemenubuilder.exe`
+turns Windows URL-protocol and file-type registrations into `.desktop` files, and
+for Fusion that produces a **second launcher** that is easy to mistake for ours:
+
+```
+[Desktop Entry]
+Name=NLauncher Application
+MimeType=x-scheme-handler/fusion360;
+Exec=env "WINEPREFIX=…/wineprefixes/default" wine start %u
+```
+
+It is the *exe's* version name, `wine start %u` cannot start Fusion through our
+launcher, and it appears next to the `Autodesk Fusion (<install id>)` entry the
+installer writes. The override is therefore set to an empty value (which
+*disables* the DLL, the same mechanism that made `bcp47langs` crash), and the
+`overrides` step removes what earlier sessions produced:
+
+- `~/.local/share/applications/wine-protocol-fusion360.desktop`
+- `wine-extension-{cam360,f2d,f2t,f3d,f3z,fbrd,flbr,fsch}.desktop`
+- the `wine/Programs/Autodesk` menu entry with its `.directory` and the merged
+  `~/.config/menus/applications-merged/wine-Programs-Autodesk-Autodesk Fusion.menu`
+
+Handlers for other file types (`wine-extension-pdf.desktop` and friends) are left
+alone. Installations created before this change re-run the step once, because
+`installOverridesCheck` requires the `system.menu-integration=winemenubuilder
+disabled` marker; a plain `install` therefore cleans an existing desktop up. To
+remove a stale file by hand:
+
+```bash
+rm -f ~/.local/share/applications/wine-protocol-fusion360.desktop
+```
+
 When Fusion exits non-zero, the launcher runs
 `$INSTALL_DIR/bin/autodesk_fusion_diagnostics.sh`, prints the exit code (5 is
 reported as `STATUS_ACCESS_VIOLATION`) and writes

@@ -704,6 +704,68 @@ dxvkProtonOut="$(
     || fail "installDxvkCheck must skip DXVK on Proton, which ships it"
 pass "DXVK step for the QtWebEngine panels"
 
+# Wine's winemenubuilder creates a second, confusingly named launcher for
+# x-scheme-handler/fusion360 ("NLauncher Application") plus Autodesk file types.
+# It must be disabled and its leftovers removed.
+assertContains "$(cat "$baseDir/lib/90_install.sh")" 'winemenubuilder.exe' \
+    "the prefix must disable Wine's desktop integration"
+wineAppsDir="$HOME/.local/share/applications"
+mkdir -p "$wineAppsDir/wine/Programs/Autodesk" "$HOME/.local/share/desktop-directories"
+printf 'x\n' >"$wineAppsDir/wine-protocol-fusion360.desktop"
+printf 'x\n' >"$wineAppsDir/wine-extension-f3d.desktop"
+printf 'x\n' >"$wineAppsDir/wine-extension-pdf.desktop"
+printf 'x\n' >"$wineAppsDir/wine/Programs/Autodesk/Autodesk Fusion.desktop"
+printf 'x\n' >"$HOME/.local/share/desktop-directories/wine-Programs-Autodesk.directory"
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    optDryRun=0 optQuiet=0 optVerbose=0 optJson=0 optNoColor=1 optLogFile=""
+    afiCurrentJournal="" afiInstallManifestFile=""
+    uiInit >/dev/null 2>&1
+    installRemoveWineMenuIntegration
+) >/dev/null 2>&1
+[[ -e "$wineAppsDir/wine-protocol-fusion360.desktop" ]] \
+    && fail "the NLauncher protocol entry must be removed"
+[[ -e "$wineAppsDir/wine-extension-f3d.desktop" ]] \
+    && fail "the Autodesk file-type handlers must be removed"
+[[ -e "$wineAppsDir/wine/Programs/Autodesk" ]] \
+    && fail "the Wine Autodesk menu entry must be removed"
+[[ -e "$HOME/.local/share/desktop-directories/wine-Programs-Autodesk.directory" ]] \
+    && fail "the Wine Autodesk menu directory must be removed"
+assertPresent "$wineAppsDir/wine-extension-pdf.desktop" \
+    "handlers of other file types must be left alone"
+pass "Wine's duplicate Fusion launcher is disabled and removed"
+
+overrideManifest="$tmpDir/overrides.manifest"
+printf 'system.overrides=applied\n' >"$overrideManifest"
+overrideCheckOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallManifestFile="$overrideManifest"
+    winePfx="$tmpDir/overrides-prefix"
+    mkdir -p "$winePfx"
+    installOverridesCheck && printf 'current' || true
+)"
+[[ -z "$overrideCheckOut" ]] \
+    || fail "an installation without the menu-integration marker must re-run the overrides step"
+printf 'system.menu-integration=winemenubuilder disabled\n' >>"$overrideManifest"
+overrideCheckOut="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallManifestFile="$overrideManifest"
+    winePfx="$tmpDir/overrides-prefix"
+    installOverridesCheck && printf 'current' || true
+)"
+[[ "$overrideCheckOut" == "current" ]] \
+    || fail "the overrides step must not re-run once the menu-integration marker is set"
+pass "overrides step re-runs once to retire the Wine menu integration"
+
 gpuHybrid="$(
     source "$baseDir/lib/00_meta.sh"
     source "$baseDir/lib/90_install.sh"
