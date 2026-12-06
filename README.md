@@ -81,10 +81,16 @@ There are no packaged releases; updates are a plain `git pull`.
 
 ```bash
 bash tests/smoke.sh
+bash tests/lint.sh
 ```
 
 The smoke suite needs neither network nor root.
-It sources the library with a sandboxed `HOME` and asserts the CLI, state and manifest handling, launcher generation, package planning, patch bookkeeping and the uninstall logic (currently 55 cases) — run it after a `git pull` and before reporting a problem.
+It sources the library with a sandboxed `HOME` and asserts the CLI, state and manifest handling, launcher generation, package planning, patch bookkeeping, `show-changes` and the uninstall logic (currently 56 cases) — run it after a `git pull` and before reporting a problem.
+
+`tests/lint.sh` runs `bash -n` and `shellcheck` over every script, one file at a time (about two seconds).
+It exists because `shellcheck -x` never finishes on `tests/smoke.sh` with shellcheck 0.8: that file sources the large modules dozens of times, so it is linted without `-x` and with `SC2154,SC2034` excluded (the “assign globals, then source the libs in a subshell” pattern of the harness).
+`shellcheck` has to be installed separately (`apt install shellcheck`).
+
 A real installation is verified with `doctor`:
 
 ```bash

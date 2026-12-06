@@ -1358,3 +1358,22 @@ output never are, and `--disable-pager` turns it off, as does piping.
 Decisions: no alias, no archived manifests (yet), static step descriptions (the
 manifest does not link records to steps; only the journal can). `show-changes`
 is excluded from the platform banner so its report is the only stdout output.
+
+### Tooling: per-file lint since `-x` hangs on the test file (2026-12-06)
+
+`shellcheck -x -S warning tests/smoke.sh` never finishes with shellcheck 0.8:
+that file sources the large modules dozens of times inside subshells, so `-x`
+keeps re-parsing them (minutes at 100% CPU). Without `-x` it takes 0.8 s but
+reports 30 SC2154/SC2034 findings - the harness pattern "assign globals, then
+source the libs in a subshell", which only `-x` can follow.
+
+`tests/lint.sh` therefore runs `bash -n` plus shellcheck per file: `-x` for
+the modules and the entrypoint, without `-x` plus `-e SC2154,SC2034` for
+`tests/smoke.sh`, each with a 120 s timeout. All 19 files pass in about two
+seconds. The script itself is linted too - which immediately caught two
+comment lines starting with `# shellcheck`, which the tool parses as a
+directive.
+
+Rejected alternatives: dropping the lint entirely (it found real regressions),
+linting with `-x` and a timeout (always fails), and upgrading shellcheck (worth
+doing, but the per-file script is version-independent and usable in CI).
