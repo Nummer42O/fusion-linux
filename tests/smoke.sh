@@ -1324,12 +1324,30 @@ pass "--no-dimmer launcher flag and runtime support check"
 
 desktopCheckOutput="$(
     source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/30_state.sh"
     source "$baseDir/lib/90_install.sh"
     afiInstallDir="$launcherInstall"
+    afiInstallManifestFile=""
+    optNoDimmer=0
+    optDimmer=0
     installDesktopCheck && printf 'current' || true
 )"
 [[ "$desktopCheckOutput" == "current" ]] \
     || fail "installDesktopCheck must accept a freshly generated launcher"
+
+printf 'system.dimmer=hidden\n' >"$tmpDir/desktop-manifest"
+desktopCheckOutput="$(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/30_state.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallDir="$launcherInstall"
+    afiInstallManifestFile="$tmpDir/desktop-manifest"
+    optNoDimmer=0
+    optDimmer=0
+    installDesktopCheck && printf 'current' || true
+)"
+[[ -z "$desktopCheckOutput" ]] \
+    || fail "installDesktopCheck must reject a launcher that lost the stored --no-dimmer"
 
 sed -i '/afi-launcher-version=/d' "$launcherScript"
 assertContains "$(cat "$launcherScript")" "sessionWatchdog" \
@@ -1339,8 +1357,12 @@ assertContains "$(cat "$launcherScript")" "notify-send" \
 
 desktopCheckOutput="$(
     source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/30_state.sh"
     source "$baseDir/lib/90_install.sh"
     afiInstallDir="$launcherInstall"
+    afiInstallManifestFile=""
+    optNoDimmer=0
+    optDimmer=0
     installDesktopCheck && printf 'current' || true
 )"
 [[ -z "$desktopCheckOutput" ]] \

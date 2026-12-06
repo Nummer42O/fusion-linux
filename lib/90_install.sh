@@ -1239,6 +1239,24 @@ exit 0
     installWriteFile "$script" 0755 "$content"
 }
 
+function installDimmerHidden {
+    # Effective request: an explicit flag wins, otherwise the stored choice.
+    if ((optNoDimmer == 1)); then
+        printf '1'
+        return 0
+    fi
+
+    if ((optDimmer == 1)); then
+        printf '0'
+        return 0
+    fi
+
+    case "$(stateManifestGet system.dimmer)" in
+        hidden*|requested*) printf '1' ;;
+        *) printf '0' ;;
+    esac
+}
+
 function installWriteLauncher {
     local launcher="$afiInstallDir/bin/autodesk_fusion_launcher.sh"
     local idmLauncher="$afiInstallDir/bin/autodesk_fusion_idm.sh"
@@ -1260,22 +1278,18 @@ function installWriteLauncher {
     # The launcher is regenerated whenever its version changes, so the choice has
     # to survive a later `install` that does not repeat the flag: --no-dimmer is
     # stored in the manifest and --dimmer clears it again.
-    if ((optNoDimmer == 1)); then
-        dimmerHidden=1
+    dimmerHidden="$(installDimmerHidden)"
+    if ((dimmerHidden == 1)); then
         if patchWineHasDimmerSupport "$wineBin"; then
-            summaryAddNote "Modal dimmer overlay hidden (--no-dimmer)"
-            stateRecordSystem "dimmer" "hidden"
+            summaryAddNote "Modal dimmer overlay hidden (AFI_NO_DIMMER)"
+            ((optNoDimmer == 1)) && stateRecordSystem "dimmer" "hidden"
         else
-            logWarn "This runtime carries no dimmer patch; --no-dimmer will have no effect."
+            logWarn "This runtime carries no dimmer patch; the dimmer overlay stays."
             summaryAddWarning "--no-dimmer was requested but the runtime cannot hide the dimmer."
-            stateRecordSystem "dimmer" "requested, not supported by the runtime"
+            ((optNoDimmer == 1)) && stateRecordSystem "dimmer" "requested, not supported by the runtime"
         fi
     elif ((optDimmer == 1)); then
         stateRecordSystem "dimmer" "kept"
-    else
-        case "$(stateManifestGet system.dimmer)" in
-            hidden*|requested*) dimmerHidden=1 ;;
-        esac
     fi
 
     ensureDir "$afiInstallDir/bin"
@@ -1456,10 +1470,19 @@ function installWriteLauncher {
 function installDesktopCheck {
     local launcher="$afiInstallDir/bin/autodesk_fusion_launcher.sh"
     local diagnostics="$afiInstallDir/bin/autodesk_fusion_diagnostics.sh"
+    local wantDimmer
 
     [[ -x "$launcher" && -x "$diagnostics" ]] || return 1
     # Regenerate the launcher whenever its generated content changes.
-    grep -qF "# afi-launcher-version=$afiLauncherVersion" "$launcher" 2>/dev/null
+    grep -qF "# afi-launcher-version=$afiLauncherVersion" "$launcher" 2>/dev/null || return 1
+
+    # ... and when the dimmer choice no longer matches the launcher.
+    wantDimmer="$(installDimmerHidden)"
+    if ((wantDimmer == 1)); then
+        grep -qF 'AFI_NO_DIMMER=1' "$launcher" 2>/dev/null
+    else
+        ! grep -qF 'AFI_NO_DIMMER=1' "$launcher" 2>/dev/null
+    fi
 }
 
 function installStepDesktop {
