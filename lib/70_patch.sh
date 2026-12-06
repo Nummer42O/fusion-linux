@@ -117,13 +117,19 @@ function patchApplyBundled {
 function patchWineHasDimmerSupport {
     local wineBin="${1-}"
     local driverShared
+    local matches
 
     [[ -n "$wineBin" ]] || return 1
     driverShared="$(dirname -- "$wineBin")/../lib/wine/x86_64-unix/winex11.so"
     [[ -f "$driverShared" ]] || return 1
     command -v strings >/dev/null 2>&1 || return 1
 
-    strings -a "$driverShared" 2>/dev/null | grep -q 'afi_is_dimmer'
+    # `grep -q` exits at the first match, which sends SIGPIPE to `strings`. With
+    # `set -o pipefail` (the entrypoint enables it) that made a patched runtime
+    # look unpatched, so the count is read in full instead.
+    matches="$(strings -a "$driverShared" 2>/dev/null \
+        | grep -c -e 'afi_is_dimmer' -e 'AFI_NO_DIMMER' || true)"
+    (( matches > 0 ))
 }
 
 function patchRun {

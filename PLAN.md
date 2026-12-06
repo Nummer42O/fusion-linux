@@ -1288,3 +1288,35 @@ list continuations indented to the marker width, so the source diffs cleanly per
 sentence.
 
 Upstream reference moved into the intro, `## Project source` removed.
+
+### Fix: `pipefail` turned SIGPIPE into false negatives (2026-12-06)
+
+`doctor` reported `AFI_NO_DIMMER is set but this runtime has no dimmer patch`
+while the overlay was demonstrably hidden. The runtime was patched:
+`strings winex11.so | grep -c afi_is_dimmer` returned 2. The check itself was
+wrong:
+
+```
+$ set -o pipefail; strings -a winex11.so | grep -q afi_is_dimmer; echo $?
+141                      # grep exited at the first match, strings got SIGPIPE
+$ strings -a winex11.so | grep -q afi_is_dimmer; echo $?
+0
+```
+
+The entrypoint runs with `set -Eeuo pipefail`, so the 141 was reported as
+"no support". The smoke test passed because its subshell did not enable
+`pipefail` - the test exercised the function, not the environment it runs in.
+
+`patchWineHasDimmerSupport` now counts matches (`grep -c`) instead of using
+`grep -q`, and accepts either the function name or the `AFI_NO_DIMMER` literal,
+so a stripped build still matches. The same `producer | grep -q` pattern was in
+five other places, all rewritten to read the producer's output first and grep a
+here-string: `systemAddArchitecture` and the i386 check in `lib/50_deps.sh`,
+`installStopInstallerLeftovers`, and - inside the generated launcher - the
+`place-holder` ini check and the stale `winedevice` sweep. Each could have
+flipped a decision: skipping `dpkg --add-architecture`, not cleaning up a stale
+installer, launching Fusion with a placeholder ini, or leaving a wedged process.
+
+The smoke test now runs the dimmer check under `set -Eeuo pipefail` and with a
+`winex11.so` that contains only the literal, so both the environment and the
+fallback marker are covered.

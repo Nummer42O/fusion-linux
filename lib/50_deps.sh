@@ -384,7 +384,7 @@ function systemAptUpdate {
 function systemAddArchitecture {
     local arch="$1"
 
-    if dpkg --print-foreign-architectures 2>/dev/null | grep -qx "$arch"; then
+    if grep -qx "$arch" <<<"$(dpkg --print-foreign-architectures 2>/dev/null || true)"; then
         return 0
     fi
 
@@ -662,7 +662,7 @@ function depsRunInstall {
             depsEnsureWineRuntime
             ;;
         proton)
-            if ! dpkg --print-foreign-architectures 2>/dev/null | grep -qx "i386"; then
+            if ! grep -qx "i386" <<<"$(dpkg --print-foreign-architectures 2>/dev/null || true)"; then
                 systemAddArchitecture "i386"
                 systemAptUpdate
             fi

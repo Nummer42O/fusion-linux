@@ -992,8 +992,8 @@ function installStopInstallerLeftovers {
         while IFS= read -r proc; do
             [[ -n "$proc" ]] || continue
             [[ "$proc" == "$$" || "$proc" == "$PPID" ]] && continue
-            tr '\0' '\n' <"/proc/$proc/environ" 2>/dev/null \
-                | grep -qxF "WINEPREFIX=$winePfx" || continue
+            grep -qxF "WINEPREFIX=$winePfx" \
+                <<<"$(tr '\0' '\n' <"/proc/$proc/environ" 2>/dev/null || true)" || continue
             targets+=("$proc")
         done < <(pgrep -f -- "$name" 2>/dev/null || true)
     done
@@ -1290,7 +1290,7 @@ function installWriteLauncher {
         printf 'LAUNCHER=""\n'
         printf 'launcherIni="$(find "$WINEPREFIX" -name FusionLauncher.exe.ini -printf "%%T+ %%p\\n" 2>/dev/null | sort -r | head -n1 | sed -r "s/^[^ ]+ //")"\n'
         printf 'if [[ -n "$launcherIni" ]] && command -v iconv >/dev/null 2>&1; then\n'
-        printf '    if ! iconv -f UTF-16 -t UTF-8 "$launcherIni" 2>/dev/null | grep -qi "place-holder"; then\n'
+        printf '    if ! grep -qi "place-holder" <<<"$(iconv -f UTF-16 -t UTF-8 "$launcherIni" 2>/dev/null || true)"; then\n'
         printf '        launcherExe="$(dirname "$launcherIni")/FusionLauncher.exe"\n'
         printf '        if [[ -f "$launcherExe" ]]; then\n'
         printf '            LAUNCHER="$launcherExe"\n'
@@ -1331,7 +1331,7 @@ function installWriteLauncher {
         printf '        fi\n'
         printf '    fi\n'
         printf '    for staleProc in $(pgrep -f "[w]inedevice.exe" 2>/dev/null || true); do\n'
-        printf '        if tr "\\0" "\\n" <"/proc/$staleProc/environ" 2>/dev/null | grep -qxF "WINEPREFIX=$WINEPREFIX"; then\n'
+        printf '        if grep -qxF "WINEPREFIX=$WINEPREFIX" <<<"$(tr "\\0" "\\n" <"/proc/$staleProc/environ" 2>/dev/null || true)"; then\n'
         printf '            kill "$staleProc" 2>/dev/null || true\n'
         printf '        fi\n'
         printf '    done\n\n'

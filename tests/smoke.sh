@@ -1238,12 +1238,24 @@ if (
 fi
 printf 'afi_is_dimmer\n' >"$dimmerWineRoot/lib/wine/x86_64-unix/winex11.so"
 if command -v strings >/dev/null 2>&1; then
+    # Run under the entrypoint's options: with `pipefail`, `strings | grep -q`
+    # reported 141 (SIGPIPE) and a patched runtime looked unpatched.
     (
+        set -Eeuo pipefail
         source "$baseDir/lib/00_meta.sh"
         afiRepoUrl="https://example.invalid"
         source "$baseDir/lib/70_patch.sh"
         patchWineHasDimmerSupport "$dimmerWineRoot/bin/wine"
-    ) || fail "a Wine build carrying the patch must report dimmer support"
+    ) || fail "a Wine build carrying the patch must report dimmer support under pipefail"
+    # A stripped build keeps only the literal, so that has to count as well.
+    printf 'AFI_NO_DIMMER\n' >"$dimmerWineRoot/lib/wine/x86_64-unix/winex11.so"
+    (
+        set -Eeuo pipefail
+        source "$baseDir/lib/00_meta.sh"
+        afiRepoUrl="https://example.invalid"
+        source "$baseDir/lib/70_patch.sh"
+        patchWineHasDimmerSupport "$dimmerWineRoot/bin/wine"
+    ) || fail "the AFI_NO_DIMMER literal alone must report dimmer support"
 fi
 pass "--no-dimmer launcher flag and runtime support check"
 

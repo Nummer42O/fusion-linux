@@ -3,7 +3,8 @@
 A source-based installer for Autodesk Fusion on Ubuntu, reworked from [cryinkfly/Autodesk-Fusion-360-on-Linux](https://codeberg.org/cryinkfly/Autodesk-Fusion-360-on-Linux).
 The original upstream script and its documentation are not part of this repository.
 
-> **AI-generated code.** This installer was written by an AI coding assistant (Cline) under human direction and is tested on the systems described below.
+> **Disclaimer: AI-generated code.**
+> This installer was written by an AI coding assistant (Cline) under human direction and is tested on the systems described below.
 > Read what it does before you run it with `sudo`, and keep in mind that `--yes` turns every confirmation into an unattended change to your system.
 
 ## Installation
