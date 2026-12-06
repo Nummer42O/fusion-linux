@@ -49,6 +49,8 @@ optBuildClean=0
 optRemoveBuildImage=0
 
 optCleanScope=""
+optWithJournal=0
+optDisablePager=0
 
 cliValue=""
 cliConsumed=0
@@ -65,6 +67,7 @@ Commands:
   uninstall     Remove an installation
   build         Build a patched Wine or Proton runtime
   status        Show installer, platform and installation status
+  show-changes  Show what an installation recorded, grouped and readable
   doctor        Check the environment and installation state
   clean         Remove work artifacts, caches or logs
 
@@ -124,6 +127,12 @@ supported. There is no native Proton build path. The first build pulls the
 SteamRT SDK image (~9.5 GB); use --remove-build-image to delete it again once
 the build has completed successfully.
 
+show-changes options:
+  --dir DIR            Installation to describe (default: ~/.autodesk_fusion)
+  --all                Describe every registered installation
+  --with-journal       Add the recorded history and step attribution
+  --disable-pager      Print directly instead of using a pager
+
 clean options:
   --artifacts          Remove build artifacts
   --cache              Remove downloaded caches
@@ -170,7 +179,7 @@ function cliParse {
                 optVersion=1
                 shift
                 ;;
-            install|uninstall|build|status|clean|doctor)
+            install|uninstall|build|status|clean|doctor|show-changes)
                 if [[ -n "$commandName" ]]; then
                     cliUsageError "Only one command may be specified."
                 fi
@@ -207,6 +216,14 @@ function cliParse {
                 ;;
             --json)
                 optJson=1
+                shift
+                ;;
+            --with-journal)
+                optWithJournal=1
+                shift
+                ;;
+            --disable-pager)
+                optDisablePager=1
                 shift
                 ;;
             --no-color)
@@ -390,6 +407,14 @@ function cliValidate {
         cliUsageError "--no-dimmer and --dimmer cannot be combined."
     fi
 
+    if (( optWithJournal )) && [[ "$commandName" != "show-changes" ]]; then
+        cliUsageError "--with-journal is only valid with 'show-changes'."
+    fi
+
+    if (( optDisablePager )) && [[ "$commandName" != "show-changes" ]]; then
+        cliUsageError "--disable-pager is only valid with 'show-changes'."
+    fi
+
     case "$commandName" in
         install)
             optRuntime="${optRuntime:-wine}"
@@ -440,6 +465,11 @@ function cliValidate {
             fi
             ;;
         status)
+            ;;
+        show-changes)
+            if (( optAll )) && [[ -n "$optInstallDir" ]]; then
+                cliUsageError "--dir and --all cannot be combined."
+            fi
             ;;
         doctor)
             ;;

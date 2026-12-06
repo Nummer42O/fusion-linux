@@ -1334,3 +1334,27 @@ back to it when neither flag is given. `--dimmer` clears it again and writes a
 launcher without the export, so the choice can be reverted; the two flags are
 mutually exclusive, like `--offline`/`--refresh`. Two smoke tests cover a
 regeneration with only the manifest record and the `--dimmer` reset.
+
+### Feature: `show-changes` renders the manifest (2026-12-06)
+
+The manifest is append-only key/value (`file.<path>=<action>|<hash>`,
+`artifact.<path>=created`, `pkg.<name>=installed`, `system.<key>=value`,
+`step.<name>=done|<ts>`, `undo.<n>=<action>|args`) and readable only for a
+machine. `show-changes` renders it grouped by kind and subgrouped by action
+(created/modified/removed, installed/removed), with a one-line static description
+per step. It is strictly read-only: no manifest write, no journal entry.
+
+`--with-journal` merges every journal of the installation (oldest first) and
+attributes each record to the last step event before it, then adds per-entry
+history; it also verifies recorded hashes (`[ok]`/`[changed]`/`[missing]`) and
+artifact presence. Without a journal it warns and continues. `--verbose` prints
+full ISO timestamps, hashes and the installation directory per group. `--json`
+mirrors the text structure.
+
+Output longer than twice the terminal height (50 lines when the height is
+unknown) is piped through `$PAGER` (fallback `less -R`); `--json` and non-TTY
+output never are, and `--disable-pager` turns it off, as does piping.
+
+Decisions: no alias, no archived manifests (yet), static step descriptions (the
+manifest does not link records to steps; only the journal can). `show-changes`
+is excluded from the platform banner so its report is the only stdout output.

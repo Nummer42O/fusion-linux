@@ -113,6 +113,7 @@ Their values are universsal for all subcommands and can be changed using the glo
 | `build wine` | Build the patched Wine runtime used by `--runtime=wine-fix` |
 | `build proton` | Build the patched Proton runtime |
 | `status` | Show platform, paths, registry and manifest state |
+| `show-changes` | Show what an installation recorded, grouped and readable |
 | `doctor` | Check commands, manifest, prefix, runtime and registry consistency |
 | `clean` | Remove work artifacts, caches or logs |
 
@@ -242,6 +243,32 @@ The former `--build-mode` switch is gone; it is reported like any other unknown 
 ```bash
 ./autodesk_fusion_installer_x86-64.sh status [--dir DIR] [--json]
 ```
+
+### show-changes
+
+`show-changes` prints what an installation recorded, grouped by kind: steps, files
+(by action), artifacts, packages, system changes and undo actions.
+It is read-only — it writes neither to the manifest nor to the journal.
+
+```bash
+./autodesk_fusion_installer_x86-64.sh show-changes [--dir DIR | --all] \
+    [--with-journal] [--verbose] [--json] [--disable-pager]
+```
+
+| Option | Meaning |
+|--------|---------|
+| `--dir DIR` | Installation to describe; default `$HOME/.autodesk_fusion` |
+| `--all` | Describe every registered installation |
+| `--with-journal` | Add the recorded history: per-entry events with their step, `[ok]`/`[changed]`/`[missing]` for files and `[present]`/`[missing]` for artifacts. Warns and continues when no journal exists |
+| `--verbose` | Full ISO timestamps, recorded hashes, the prefix path and the installation directory per group |
+| `--disable-pager` | Print directly instead of piping through `$PAGER` (or `less -R`) |
+| `--json` | Machine-readable form of the same data |
+
+`--dir` and `--all` cannot be combined.
+Output longer than twice the terminal height (50 lines when the height is unknown)
+is paged; `--json` and non-TTY output are never paged.
+The file actions are the last recorded state per path, not a full history — that is
+what `--with-journal` adds.
 
 ### doctor
 

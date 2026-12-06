@@ -1482,6 +1482,96 @@ doctorStatus=$?
 set -e
 [[ "$doctorStatus" -eq 1 ]] || fail "doctor must report missing runtime state"
 assertContains "$doctorOutput" "Wine prefix is missing" "doctor prefix warning"
+changesInstall="$tmpDir/changes-install"
+mkdir -p "$changesInstall/.installer" "$changesInstall/bin" "$changesInstall/artifacts/wine"
+printf 'tool\n' >"$changesInstall/bin/tool"
+printf 'edited\n' >"$changesInstall/prefix-settings.xml"
+changesHash="$(sha256sum "$changesInstall/bin/tool" | awk '{ print $1 }')"
+{
+    printf 'id=changes-demo\n'
+    printf 'installDir=%s\n' "$changesInstall"
+    printf 'runtime=wine-fix\n'
+    printf 'prefix=%s/prefix\n' "$changesInstall"
+    printf 'schema=1\n'
+    printf 'createdAt=2026-12-03T18:16:23+01:00\n'
+    printf 'step.dependencies=done|2026-12-03T18:16:23+01:00\n'
+    printf 'step.downloads=done|2026-12-03T18:17:31+01:00\n'
+    printf 'file.%s/bin/tool=created|%s\n' "$changesInstall" "$changesHash"
+    printf 'file.%s/prefix-settings.xml=modified|deadbeef\n' "$changesInstall"
+    printf 'artifact.%s/artifacts/wine=created\n' "$changesInstall"
+    printf 'pkg.zlib1g-dev=installed\n'
+    printf 'system.runtime=patched Wine\n'
+    printf 'undo.1=mimeDefault|x-scheme-handler/adskidmgr|opener-changes-demo.desktop\n'
+} >"$changesInstall/.installer/manifest"
+
+changesJournalDir="$XDG_STATE_HOME/autodesk-fusion/journal"
+mkdir -p "$changesJournalDir"
+{
+    printf '2026-12-03T18:16:23+01:00\tchanges-demo\tstep\tdependencies\tdone\n'
+    printf '2026-12-03T18:16:30+01:00\tchanges-demo\tpackage\tinstalled\tzlib1g-dev\n'
+    printf '2026-12-03T18:17:40+01:00\tchanges-demo\tstep\tdownloads\tdone\n'
+    printf '2026-12-03T18:17:41+01:00\tchanges-demo\tfile\tcreated\t%s/bin/tool\n' "$changesInstall"
+} >"$changesJournalDir/20261203-181623-1.journal"
+
+changesOutput="$("$installer" show-changes --dir "$changesInstall" --disable-pager 2>&1)"
+assertContains "$changesOutput" "changes-demo · wine-fix · $changesInstall" \
+    "show-changes must print the installation header"
+assertContains "$changesOutput" "Steps (2)" "show-changes must group the steps"
+assertContains "$changesOutput" "apt package groups" \
+    "show-changes must describe the steps"
+assertContains "$changesOutput" "Files (2 — 1 created, 1 modified)" \
+    "show-changes must group files by action"
+assertContains "$changesOutput" "Packages (1 — 1 installed)" \
+    "show-changes must group packages"
+assertContains "$changesOutput" "Undo actions (1)" \
+    "show-changes must list the undo actions"
+assertContains "$changesOutput" "mimeDefault" \
+    "show-changes must name the undo action"
+[[ "$changesOutput" != *"[ok]"* ]] \
+    || fail "show-changes must not verify hashes without --with-journal"
+
+changesVerbose="$("$installer" show-changes --dir "$changesInstall" --verbose --disable-pager 2>&1)"
+assertContains "$changesVerbose" "2026-12-03T18:16:23+01:00" \
+    "show-changes --verbose must print full timestamps"
+assertContains "$changesVerbose" "$changesHash" \
+    "show-changes --verbose must print the recorded hash"
+
+changesJournal="$("$installer" show-changes --dir "$changesInstall" --with-journal --disable-pager 2>&1)"
+assertContains "$changesJournal" "[ok]" \
+    "show-changes --with-journal must mark unchanged files"
+assertContains "$changesJournal" "[changed]" \
+    "show-changes --with-journal must mark modified files"
+assertContains "$changesJournal" "downloads" \
+    "show-changes --with-journal must attribute records to their step"
+
+changesJson="$("$installer" show-changes --dir "$changesInstall" --with-journal --json 2>&1)"
+assertContains "$changesJson" '"installations":[{"id":"changes-demo"' \
+    "show-changes --json must wrap the installation"
+assertContains "$changesJson" '"drift":"ok"' \
+    "show-changes --json must include the drift marker"
+if command -v python3 >/dev/null 2>&1; then
+    printf '%s' "$changesJson" | python3 -m json.tool >/dev/null \
+        || fail "show-changes --json must emit valid JSON"
+fi
+
+set +e
+"$installer" show-changes --dir "$changesInstall" --all >/dev/null 2>&1
+changesConflict=$?
+set -e
+[[ "$changesConflict" -eq 2 ]] || fail "--dir and --all must be rejected for show-changes"
+
+changesEmpty="$tmpDir/changes-empty"
+mkdir -p "$changesEmpty"
+set +e
+changesEmptyOutput="$("$installer" show-changes --dir "$changesEmpty" --disable-pager 2>&1)"
+changesEmptyStatus=$?
+set -e
+[[ "$changesEmptyStatus" -eq 1 ]] || fail "show-changes must fail without a manifest"
+assertContains "$changesEmptyOutput" "No manifest in $changesEmpty" \
+    "show-changes must warn about a missing manifest"
+pass "show-changes rendering, journal and JSON"
+
+
 pass "doctor failure reporting"
 
 printf 'All smoke tests passed (%d).\n' "$passCount"

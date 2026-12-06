@@ -29,9 +29,12 @@ function main {
     summaryStart "$commandName"
 
     platformDetect
-    platformPrintBanner
+    if [[ "$commandName" != "show-changes" ]]; then
+        platformPrintBanner
+    fi
 
-    if [[ "$commandName" != "status" && "$commandName" != "doctor" ]]; then
+    if [[ "$commandName" != "status" && "$commandName" != "doctor" \
+        && "$commandName" != "show-changes" ]]; then
         platformValidateWorkdir
         stateInit
     fi
@@ -48,6 +51,9 @@ function main {
             ;;
         status)
             statusRun
+            ;;
+        show-changes)
+            changesRun
             ;;
         doctor)
             doctorRun

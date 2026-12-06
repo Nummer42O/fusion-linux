@@ -25,6 +25,7 @@ modules=(
     80_build.sh
     90_install.sh
     95_uninstall.sh
+    97_changes.sh
     98_status.sh
     99_main.sh
 )
