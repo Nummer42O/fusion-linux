@@ -1320,3 +1320,17 @@ installer, launching Fusion with a placeholder ini, or leaving a wedged process.
 The smoke test now runs the dimmer check under `set -Eeuo pipefail` and with a
 `winex11.so` that contains only the literal, so both the environment and the
 fallback marker are covered.
+
+### Fix: `--no-dimmer` was lost on launcher regeneration (2026-12-06)
+
+Bumping the launcher version regenerated `autodesk_fusion_launcher.sh` on the
+next plain `install` - and the new launcher no longer exported
+`AFI_NO_DIMMER`, because the flag only existed for the current invocation. The
+overlay came back silently and `doctor` switched to "overlay kept".
+
+`--no-dimmer` is therefore stored as `system.dimmer` in the manifest (`hidden`,
+or `requested, not supported by the runtime`) and `installWriteLauncher` falls
+back to it when neither flag is given. `--dimmer` clears it again and writes a
+launcher without the export, so the choice can be reverted; the two flags are
+mutually exclusive, like `--offline`/`--refresh`. Two smoke tests cover a
+regeneration with only the manifest record and the `--dimmer` reset.

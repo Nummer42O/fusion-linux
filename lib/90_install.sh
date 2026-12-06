@@ -1246,6 +1246,7 @@ function installWriteLauncher {
     local action="created"
     local idmAction="created"
     local protonLauncherCommand=""
+    local dimmerHidden=0
 
     if ((protonUmu == 1)); then
         protonLauncherCommand="$protonCommandPath"
@@ -1256,15 +1257,25 @@ function installWriteLauncher {
     [[ -e "$launcher" ]] && action="modified"
     [[ -e "$idmLauncher" ]] && idmAction="modified"
 
+    # The launcher is regenerated whenever its version changes, so the choice has
+    # to survive a later `install` that does not repeat the flag: --no-dimmer is
+    # stored in the manifest and --dimmer clears it again.
     if ((optNoDimmer == 1)); then
+        dimmerHidden=1
         if patchWineHasDimmerSupport "$wineBin"; then
             summaryAddNote "Modal dimmer overlay hidden (--no-dimmer)"
-            stateRecordSystem "dimmer" "hidden (--no-dimmer)"
+            stateRecordSystem "dimmer" "hidden"
         else
             logWarn "This runtime carries no dimmer patch; --no-dimmer will have no effect."
             summaryAddWarning "--no-dimmer was requested but the runtime cannot hide the dimmer."
             stateRecordSystem "dimmer" "requested, not supported by the runtime"
         fi
+    elif ((optDimmer == 1)); then
+        stateRecordSystem "dimmer" "kept"
+    else
+        case "$(stateManifestGet system.dimmer)" in
+            hidden*|requested*) dimmerHidden=1 ;;
+        esac
     fi
 
     ensureDir "$afiInstallDir/bin"
@@ -1281,7 +1292,7 @@ function installWriteLauncher {
         printf 'USER=%q\n' "$wineUser"
         printf 'export USER\n\n'
         printf '# afi-launcher-version=%s\n' "$afiLauncherVersion"
-        if ((optNoDimmer == 1)); then
+        if ((dimmerHidden == 1)); then
             printf '# afi-no-dimmer\n'
             printf 'AFI_NO_DIMMER=1\n'
             printf 'export AFI_NO_DIMMER\n'

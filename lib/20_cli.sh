@@ -35,6 +35,7 @@ optInstallToSteam=0
 optPrefixMode="reuse"
 optWithSpacenavd=0
 optNoDimmer=0
+optDimmer=0
 
 optAll=0
 optPurge=0
@@ -99,6 +100,7 @@ install options:
   --no-dimmer          Hide the black overlay Fusion draws behind its modal
                        dialogs. Needs the patched Wine runtime
                        (--runtime wine-fix); see README for the risks
+  --dimmer             Show that overlay again (undoes a stored --no-dimmer)
   --set-default        Make this installation the desktop/MIME default
 
 uninstall options:
@@ -304,6 +306,10 @@ function cliParse {
                 optNoDimmer=1
                 shift
                 ;;
+            --dimmer)
+                optDimmer=1
+                shift
+                ;;
             --all)
                 optAll=1
                 shift
@@ -378,6 +384,10 @@ function cliValidate {
 
     if (( optOffline && optRefresh )); then
         cliUsageError "--offline and --refresh cannot be combined."
+    fi
+
+    if (( optNoDimmer && optDimmer )); then
+        cliUsageError "--no-dimmer and --dimmer cannot be combined."
     fi
 
     case "$commandName" in

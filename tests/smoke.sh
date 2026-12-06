@@ -1225,6 +1225,68 @@ assertContains "$(cat "$dimmerScript")" "AFI_NO_DIMMER=1" \
 assertContains "$(cat "$dimmerScript")" "export AFI_NO_DIMMER" \
     "--no-dimmer must export AFI_NO_DIMMER, not only set it"
 
+dimmerManifest="$dimmerInstall/.installer.manifest"
+printf 'system.dimmer=hidden\n' >"$dimmerManifest"
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/20_cli.sh"
+    source "$baseDir/lib/30_state.sh"
+    afiRepoUrl="https://example.invalid"
+    source "$baseDir/lib/70_patch.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallDir="$dimmerInstall"
+    afiInstallManifestFile="$dimmerManifest"
+    afiWorkManifestFile=""
+    afiCurrentJournal=""
+    optDryRun=0
+    optNoDimmer=0
+    optDimmer=0
+    winePfx="$tmpDir/dimmer-prefix"
+    wineBin="$tmpDir/dimmer-wine/bin/wine"
+    wineServerBin="wineserver"
+    wineUser="steamuser"
+    protonDirectory=""
+    protonPrefixDirectory="$tmpDir/dimmer-prefix"
+    protonUmu=0
+    protonCommandPath=""
+    steamClientPath=""
+    uiInit
+    installWriteLauncher
+)
+assertContains "$(cat "$dimmerScript")" "AFI_NO_DIMMER=1" \
+    "a recorded --no-dimmer must survive a launcher regeneration without the flag"
+(
+    source "$baseDir/lib/00_meta.sh"
+    source "$baseDir/lib/10_ui.sh"
+    source "$baseDir/lib/20_cli.sh"
+    source "$baseDir/lib/30_state.sh"
+    afiRepoUrl="https://example.invalid"
+    source "$baseDir/lib/70_patch.sh"
+    source "$baseDir/lib/90_install.sh"
+    afiInstallDir="$dimmerInstall"
+    afiInstallManifestFile="$dimmerManifest"
+    afiWorkManifestFile=""
+    afiCurrentJournal=""
+    optDryRun=0
+    optNoDimmer=0
+    optDimmer=1
+    winePfx="$tmpDir/dimmer-prefix"
+    wineBin="$tmpDir/dimmer-wine/bin/wine"
+    wineServerBin="wineserver"
+    wineUser="steamuser"
+    protonDirectory=""
+    protonPrefixDirectory="$tmpDir/dimmer-prefix"
+    protonUmu=0
+    protonCommandPath=""
+    steamClientPath=""
+    uiInit
+    installWriteLauncher
+)
+if grep -q '^AFI_NO_DIMMER=1' "$dimmerScript"; then
+    fail "--dimmer must drop AFI_NO_DIMMER from the launcher"
+fi
+
 dimmerWineRoot="$tmpDir/dimmer-wine"
 mkdir -p "$dimmerWineRoot/bin" "$dimmerWineRoot/lib/wine/x86_64-unix"
 touch "$dimmerWineRoot/bin/wine"

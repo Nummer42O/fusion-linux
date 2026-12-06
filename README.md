@@ -159,7 +159,8 @@ _This is probably what you want._
 | `--reuse-prefix` | Reuse an existing prefix (default) |
 | `--reinstall-prefix` | Recreate the prefix from scratch |
 | `--with-spacenavd` | Install and enable optional 3Dconnexion SpaceMouse support |
-| `--no-dimmer` | Hide the black overlay Fusion draws behind its modal dialogs, needs `--runtime wine-fix`; see [The modal dimmer overlay](#the-modal-dimmer-overlay) |
+| `--no-dimmer` | Hide the black overlay Fusion draws behind its modal dialogs, needs `--runtime wine-fix`; stored in the manifest, see [The modal dimmer overlay](#the-modal-dimmer-overlay) |
+| `--dimmer` | Show that overlay again, clears a stored `--no-dimmer` |
 | `--set-default` | Make this installation the default `adskidmgr` MIME handler |
 
 The steps run in a fixed order and are recorded in the manifest, so a re-run resumes where the last one stopped (see [State, resume and reports](#state-resume-and-reports)).
@@ -654,6 +655,8 @@ Enable it with:
 ./autodesk_fusion_installer_x86-64.sh install --runtime wine-fix --no-dimmer
 ```
 
+The choice is stored in the manifest (`system.dimmer`), so a later `install` that does not repeat the flag keeps it — the launcher is regenerated whenever its version changes, and without that record the overlay would silently come back.
+`--dimmer` clears the record and writes a launcher without `AFI_NO_DIMMER`.
 The launcher then exports `AFI_NO_DIMMER=1`, and `doctor` reports whether the runtime actually carries the patch.
 Risks, in order of importance:
 
